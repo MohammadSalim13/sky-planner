@@ -48,7 +48,10 @@ export async function addFromComputer(files, onProgress, fallbackName) {
 // Google closed album access to apps in 2025, so this reads the page that a
 // shared album link opens, the same page anyone with the link can see.
 async function readGoogleAlbum(link) {
-  const response = await fetch(link, { credentials: "omit" });
+  const url = new URL(link);
+  // To browsers, the short link answers with a page that moves on by script, so no album arrives. This makes it redirect.
+  if (url.hostname === "photos.app.goo.gl") url.searchParams.set("_imcp", "1");
+  const response = await fetch(url, { credentials: "omit" });
   if (!response.ok) throw new Error("unreachable");
   const html = await response.text();
   const urls = new Set();

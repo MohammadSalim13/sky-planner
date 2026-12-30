@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Sky Planner",
-  "version": "3.1.1",
+  "version": "3.1.2",
   "description": "Your planner in every new tab: Shamsi and Gregorian calendars, tasks, notes, goals, habits, focus, weather and shortcuts on liquid glass.",
   "minimum_chrome_version": "123",
   "permissions": [

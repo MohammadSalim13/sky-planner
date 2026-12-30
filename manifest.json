@@ -1,0 +1,62 @@
+{
+  "manifest_version": 3,
+  "name": "Sky Planner",
+  "version": "3.1.0",
+  "description": "Your planner in every new tab: Shamsi and Gregorian calendars, tasks, notes, goals, habits, focus, weather and shortcuts on liquid glass.",
+  "minimum_chrome_version": "123",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "unlimitedStorage",
+    "alarms",
+    "notifications",
+    "favicon",
+    "geolocation",
+    "search"
+  ],
+  "host_permissions": [
+    "https://photos.app.goo.gl/*",
+    "https://photos.google.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "chrome_url_overrides": {
+    "newtab": "planner.html"
+  },
+  "action": {
+    "default_title": "Open or close the planner",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png",
+      "128": "icons/128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+W"
+      }
+    }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "planner.html"
+      ],
+      "matches": [
+        "<all_urls>"
+      ],
+      "use_dynamic_url": true
+    }
+  ]
+}

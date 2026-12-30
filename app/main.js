@@ -1,0 +1,1774 @@
+import { load, state, on, set, newId, exportAll, importAll } from "../lib/store.js";
+import { calendar, keyOf, addDays, daysBetween, weekday, instant, nextNowruz, toLatinDigits } from "../lib/calendar.js";
+import { occasion, comingHolidays } from "../lib/holidays.js";
+import { readTask as read } from "../lib/read-task.js";
+import { sunTimes, sunHeight, moonPhase, moonName } from "../lib/sun.js";
+import { IRAN, WORLD } from "../lib/cities.js";
+import * as photos from "../lib/photos.js";
+import * as weather from "../lib/weather.js";
+import { $, h, s, icon, weatherIcon, swapIcon, label, rebuild } from "./dom.js";
+import { t, num, plural, words_, setLanguage, persian, cityName } from "./words.js";
+import { calm } from "./motion.js";
+import { Surfaces } from "./surfaces.js";
+import { Backdrop } from "./backdrop.js";
+import { DayArc } from "./arc.js";
+import { Dock } from "./dock.js";
+import { Thumb, applyThumbs } from "./thumb.js";
+import { gauge, stalks, daysAhead } from "./charts.js";
+import { openTimeWheel } from "./wheel.js";
+import { floating, openMenu, openDayPicker, monthCells, openDialog, closeDialog, dialogFrame, toast, hideToast, SPRING } from "./overlays.js";
+
+const root = document.documentElement;
+const isNewTab = location.search === "";
+const isFloating = location.search !== "" && location.search !== "?page";
+const small = matchMedia("(max-width: 1179px)");
+const less = matchMedia("(prefers-reduced-motion: reduce)");
+const MINUTE = 60000;
+
+await load();
+// Someone who turned the new-tab planner off gets Chrome's own page back.
+if (isNewTab && !state.settings.newtab) await chrome.tabs.update({ url: "chrome://new-tab-page" });
+
+// ================= Language, calendars, small helpers =================
+let cal;
+let otherCal;
+let today = keyOf(new Date());
+let selected = today;
+let monthShown; // the month on show, in the active calendar
+
+const readNumber = (text) => Number(toLatinDigits(text).replace(/[^\d.]/g, ""));
+const patch = (list, id, change) => set(list, state[list].map((item) => (item.id === id ? { ...item, ...change } : item)));
+const setting = (change) => set("settings", { ...state.settings, ...change });
+const grouped = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
+const short = { notation: "compact", maximumFractionDigits: 1 };
+const compact = { en: new Intl.NumberFormat("en", short), fa: new Intl.NumberFormat("fa", short) };
+const brief = (value) => compact[persian() ? "fa" : "en"].format(value); // "120M", «۱۲۰ میلیون»
+// "+10M", or in Persian "+۱۰ میلیون", with the sign kept in front of the number.
+const stepText = (sign, value) => brief(value).replace(/^[\d۰-۹.,٫٬]+/, (digits) => `\u2066${sign}${digits}\u2069`);
+const amount = (value) => num(grouped.format(value));
+const name_ = (text) => h("bdi", {}, text);
+const dayText = (key) => h("bdi", { lang: cal.lang }, cal.dated(key, today));
+
+function dayName(key) {
+  return { 0: t("today"), 1: t("tomorrow"), "-1": t("yesterday") }[daysBetween(today, key)] ?? null;
+}
+const dayWords = (key) => dayName(key) ?? cal.dated(key, today);
+
+function clockText(ms) {
+  const date = new Date(ms);
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  if (state.settings.clock24) return { time: num(`${String(date.getHours()).padStart(2, "0")}:${minutes}`), half: "" };
+  return { time: num(`${date.getHours() % 12 || 12}:${minutes}`), half: t(date.getHours() < 12 ? "am" : "pm") };
+}
+const timeText = (ms) => { const { time, half } = clockText(ms); return half ? `${time} ${half}` : time; };
+function gap(ms) {
+  const minutes = Math.max(0, Math.round(ms / MINUTE));
+  const hours = Math.floor(minutes / 60);
+  if (!hours) return t("minutes", { n: minutes });
+  return minutes % 60 ? t("hoursMinutes", { h: hours, m: minutes % 60 }) : t("hours", { h: hours });
+}
+
+// Deleting something you wrote can always be taken back for a few seconds.
+function remove(list, gone) {
+  const before = state[list];
+  const ids = new Set(gone.map((item) => item.id));
+  set(list, before.filter((item) => !ids.has(item.id)));
+  const single = gone.length === 1 && (gone[0].text ?? gone[0].name).trim().split("\n")[0].slice(0, 40);
+  const [start, end] = t("deleted", { name: "\u0000" }).split("\u0000");
+  toast(single ? [start, name_(single), end] : [t("deletedMany", { n: gone.length })], t("undo"), () => {
+    // Put each item back where it was, keeping anything changed since.
+    const now = [...state[list]];
+    for (const item of gone) if (!now.some((entry) => entry.id === item.id)) now.splice(before.indexOf(item), 0, item);
+    set(list, now);
+  });
+}
+
+// Rows slide to their new places instead of jumping.
+let lively = false; // set while the person's own action is being shown
+function flow(box, nodes) {
+  if (!lively || calm.on || !box.childElementCount) return rebuild(box, nodes);
+  const before = new Map([...box.children].map((node) => [node.dataset.id, node.getBoundingClientRect().top]));
+  rebuild(box, nodes);
+  for (const node of box.children) {
+    const old = before.get(node.dataset.id);
+    if (old === undefined) { if (node.dataset.id) node.animate([{ opacity: 0, transform: "translateY(-10px) scale(0.96)" }, { opacity: 1, transform: "none" }], { duration: 420, easing: SPRING }); continue; }
+    const by = old - node.getBoundingClientRect().top;
+    if (Math.abs(by) > 1) node.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: 480, easing: SPRING });
+  }
+}
+// A long list is one stop for the Tab key: the arrows move between its rows, Tab moves inside a row.
+// side(event): how many rows an arrow key goes. Returns the function that puts the stops right after the list is redrawn.
+function rove(box, side) {
+  const rows = () => [...box.querySelectorAll("li[data-id]")].filter((row) => row.offsetWidth);
+  const buttons = (row) => [...row.querySelectorAll("a, button")];
+  let at = null;
+  const settle = () => {
+    const list = rows();
+    const now = list.find((row) => row.dataset.id === at) ?? list[0];
+    for (const row of list) for (const button of buttons(row)) button.tabIndex = row === now ? 0 : -1;
+  };
+  box.addEventListener("focusin", (event) => { const row = event.target.closest("li[data-id]"); if (row && row.dataset.id !== at) { at = row.dataset.id; settle(); } });
+  box.addEventListener("keydown", (event) => {
+    const by = event.target.matches("a, button") && !event.defaultPrevented ? side(event) : 0;
+    const row = event.target.closest("li[data-id]");
+    if (!by || !row) return;
+    event.preventDefault();
+    const list = rows();
+    const next = list[Math.min(list.length - 1, Math.max(0, list.indexOf(row) + by))];
+    const kind = event.target.className.split(" ")[0];
+    (buttons(next).find((button) => button.className.split(" ")[0] === kind) ?? buttons(next)[0]).focus();
+  });
+  return settle;
+}
+const act = (run) => (...values) => { lively = true; try { return run(...values); } finally { lively = false; } };
+const pop = (node) => { if (node && !calm.on) node.animate([{ scale: 0.6 }, { scale: 1 }], { duration: 480, easing: SPRING }); };
+
+// ================= The picture and the glass =================
+const surfaces = new Surfaces();
+const backdrop = new Backdrop($("scene"), surfaces, {
+  onTheme(dark) {
+    root.dataset.theme = dark ? "dark" : "light";
+    rememberLook();
+  },
+  onPlayed() { paintPlay(); paintNow(true); },
+  onSize() { arrange(); },
+  onStep() { applyThumbs(); dock.apply(); },
+  onFrame(at) {
+    arc.follow();
+    root.classList.toggle("night-sky", (backdrop.last?.sunAlt ?? 9) < -4);
+    if ((backdrop.elsewhere || paintNow.away) && at - (paintNow.at ?? 0) > 70) { paintNow.at = at; paintNow.away = backdrop.elsewhere; paintNow(); }
+  },
+});
+function rememberLook() {
+  try { localStorage.setItem("sky:look", JSON.stringify({ theme: root.dataset.theme, lang: root.lang, scene: root.dataset.scene })); } catch { /* storage is off */ }
+}
+// The magnifying glass a drop turns into while it is held.
+function lens(spot) {
+  const surface = surfaces.of($("lens"));
+  if (!surface || root.dataset.glass !== "gl") return;
+  if (spot) Object.assign(surface, spot, { radius: spot.h / 2, touch: [spot.x + spot.w / 2, spot.y + spot.h / 2] });
+  surface.alpha.set(spot ? Math.min(1, spot.held) : 0);
+}
+const railThumb = new Thumb($("rail"), { lens });
+const padThumb = new Thumb($("pad-tabs"), { lens });
+const kindThumb = new Thumb($("kinds"), { lens });
+const hourThumb = new Thumb($("hours"), { lens });
+
+const arc = new DayArc(backdrop, {
+  clock: (ms) => timeText(ms),
+  gap,
+  words: t,
+  open: openTask,
+  menu: (tasks, from) => openMenu(from, tasks.map((task) => ({ icon: task.star ? "star-on" : "clock", label: task.text, end: timeText(task.at), leads: true, run: () => openTask(task, from) })), t("tasks")),
+  change: () => { paintNow(true); backdrop.request(); },
+  drop: act(timeTask),
+});
+const dock = new Dock($("dock-room"), $("dock"), $("dock-list"), $("dock-name"), {
+  changed: () => backdrop.request(),
+  resized: () => { surfaces.stale = true; },
+  order: (ids) => set("links", ids.map((id) => state.links.find((link) => link.id === id)).filter(Boolean)),
+});
+
+// Tells the landscape where the planner stands, so the sun, the lake and the animals stay in the open.
+function arrange() {
+  if (small.matches) { backdrop.frameFor({ lean: 0, crest: 150, top: false }); return; }
+  const rtl = root.dir === "rtl";
+  const bar = $("top").getBoundingClientRect();
+  backdrop.frameFor({ lean: rtl ? 1 : -1, crest: bar.bottom + 76, top: true });
+  paintArc();
+}
+function paintArc(now = backdrop.now()) {
+  if (small.matches) return;
+  const { lat, lng } = state.settings.city;
+  const [bar, side] = [$("top").getBoundingClientRect(), $("panel").getBoundingClientRect()];
+  if (!side.width) return;
+  const rtl = root.dir === "rtl";
+  const tasks = state.tasks.filter((task) => task.time && Math.abs(daysBetween(today, task.date)) < 2).map((task) => ({ ...task, at: instant(task.date, task.time) })).sort((a, b) => a.at - b.at);
+  arc.set({ now, times: sunTimes(now, lat, lng), tasks, south: lat < 0, room: { left: rtl ? side.right + 16 : bar.left, right: rtl ? bar.right : side.left - 16, top: bar.bottom + 8, floor: $("photos").getBoundingClientRect().top } });
+}
+
+// ================= Clock =================
+function paintClock(ms, still) {
+  const { time, half } = clockText(ms);
+  const box = $("clock");
+  const text = time + half;
+  if (box.dataset.text === text) return;
+  const old = box.dataset.text ?? "";
+  box.dataset.text = text;
+  box.setAttribute("datetime", new Date(ms).toTimeString().slice(0, 5));
+  const roll = !still && !calm.on && !backdrop.elsewhere && old.length === text.length;
+  const turn = { duration: 260, easing: "cubic-bezier(0.3, 0.1, 0.2, 1)", fill: "both" };
+  const digits = [...time].map((mark, i) => {
+    const now = h("span", {}, mark);
+    const digit = h("span", { class: "digit" }, now);
+    if (roll && old[i] !== mark) {
+      const gone = h("i", { "aria-hidden": "true" }, old[i]);
+      digit.append(gone);
+      now.style.display = "inline-block";
+      now.animate([{ transform: "translateY(45%)", opacity: 0 }, { transform: "none", opacity: 1 }], turn);
+      gone.animate([{ transform: "none", opacity: 1 }, { transform: "translateY(-45%)", opacity: 0 }], turn).finished.finally(() => gone.remove());
+    }
+    return digit;
+  });
+  box.replaceChildren(...digits, ...(half ? [h("small", {}, half)] : []));
+}
+function paintNow(still = false) {
+  const now = backdrop.now();
+  const day = keyOf(new Date(now));
+  paintClock(now, still);
+  const stamp = `${day} ${cal.kind} ${cal.lang} ${root.lang}`;
+  if ($("date").dataset.stamp !== stamp) {
+    $("date").dataset.stamp = stamp;
+    $("date").replaceChildren(h("bdi", { lang: cal.lang }, cal.named(day)));
+    $("other-date").replaceChildren(h("bdi", { lang: otherCal.lang }, otherCal.short(day)));
+  }
+  paintArc(now);
+}
+
+// ================= Weather =================
+const degrees = (celsius) => { const value = Math.round(state.settings.fahrenheit ? celsius * 1.8 + 32 : celsius); return `\u2066${value < 0 ? "−" : ""}${num(Math.abs(value))}°\u2069`; };
+const windText = (kmh) => (state.settings.fahrenheit ? t("mph", { n: Math.round(kmh / 1.609) }) : t("kmh", { n: Math.round(kmh) }));
+const checkWeather = (force) => weather.refresh(() => paintWeather(), force);
+const sky = (code, day) => { const look = weather.describe(code, day); return { ...look, text: words_("sky")[look.word] }; };
+
+// The moon's face tonight, drawn small.
+function moonGlyph(phase) {
+  const lit = Math.cos(phase * 2 * Math.PI); // 1 new, -1 full
+  const right = phase < 0.5;
+  const bulge = `A${Math.abs(lit * 8).toFixed(2)} 8 0 0 ${(lit > 0) === right ? 0 : 1} 10 2`;
+  return s("svg", { class: "phase", viewBox: "0 0 20 20", "aria-hidden": "true" }, s("circle", { cx: 10, cy: 10, r: 8 }), s("path", { d: `M10 2A8 8 0 0 ${right ? 1 : 0} 10 18${bulge}Z` }));
+}
+
+let weatherStamp = "";
+function paintWeather() {
+  const { city, fahrenheit, clock24 } = state.settings;
+  const place = city.name === "My location" ? t("myArea") : cityName(city.name);
+  const data = state.weather?.place === weather.placeOf(city) ? state.weather : null;
+  const now = Date.now();
+  const light = sunHeight(now, city.lat, city.lng) > -0.8; // a reading from an hour ago may still say it is day
+  // Only redrawn when something in it changes, so what you scrolled to stays put.
+  const stamp = JSON.stringify([data?.at, weather.failed, place, today, new Date(now).getHours(), light, data && now - data.at > 90 * MINUTE, fahrenheit, clock24, root.lang]);
+  if (stamp === weatherStamp && $("view-weather").childElementCount) return;
+  weatherStamp = stamp;
+  const chip = $("weather-now");
+  const view = $("view-weather");
+  const title = viewHead([name_(place)]);
+  if (!data) {
+    const text = t(weather.failed ? "noWeather" : "loadingWeather");
+    chip.replaceChildren(weatherIcon("w-cloud"), h("span", {}, weather.failed ? t("retry") : t("loadingWeather")));
+    label(chip, text);
+    view.replaceChildren(title, h("div", { class: "nothing" }, h("strong", {}, text), weather.failed ? h("button", { type: "button", class: "button soft", onclick: (event) => { event.currentTarget.disabled = true; checkWeather(true); } }, t("retry")) : null));
+    return;
+  }
+  const look = sky(data.now.code, light);
+  const days = data.days.filter((day) => day.key >= today).slice(0, 6);
+  const first = days[0];
+  chip.replaceChildren(weatherIcon(look.icon), h("b", {}, degrees(data.now.temp)), h("span", {}, look.text), h("span", { class: "range-text" }, first ? `${degrees(first.high)} / ${degrees(first.low)}` : ""));
+  label(chip, t("weatherButton", { text: look.text, temp: degrees(data.now.temp) }));
+  delete chip.dataset.tip; // the words are already on it
+
+  const wet = weather.nextWet(data, now);
+  const level = weather.airLevel(data.air);
+  const hours = data.hours.filter((hour) => hour.at > now).filter((_, i) => i % 2 === 0).slice(0, 12);
+  const old = now - data.at > 90 * MINUTE;
+  const lows = Math.min(...days.map((day) => day.low));
+  const highs = Math.max(...days.map((day) => day.high));
+  const span = Math.max(1, highs - lows);
+  const [credit, tail] = t("source", { link: "\u0000" }).split("\u0000");
+  const sun = sunTimes(now, city.lat, city.lng);
+  const kept = [view.querySelector(".scroll")?.scrollTop ?? 0, view.querySelector(".hours")?.scrollLeft ?? 0];
+  view.replaceChildren(title, h("div", { class: "scroll" },
+    h("div", { class: "weather-big" }, weatherIcon(look.icon), h("b", {}, degrees(data.now.temp)),
+      h("p", {}, h("strong", {}, look.text), t("feels", { n: degrees(data.now.feels) }))),
+    h("div", { class: "facts" },
+      h("div", {}, icon("wind"), h("span", {}, t("wind")), h("b", { class: "number" }, windText(data.now.wind))),
+      h("div", {}, icon("drop"), h("span", {}, t("humidity")), h("b", { class: "number" }, `${num(Math.round(data.now.humidity))}${persian() ? "٪" : "%"}`)),
+      wet?.already ? null : h("p", { class: "full" }, wet ? t(wet.snow ? "snowFrom" : "rainFrom", { time: timeText(wet.at) }) : t("dry"))),
+    level === null ? null : h("div", { class: "air" }, h("p", {}, h("span", {}, t("air")), h("b", { class: "number" }, `${num(Math.round(data.air))}${persian() ? "،" : ","} `, words_("airWords")[level])),
+      h("div", { class: "scale", "aria-hidden": "true" }, h("i", { style: `left:${Math.min(98, Math.max(2, (data.air / 301) * 100)).toFixed(1)}%` }))),
+    hours.length ? h("h3", { class: "sub" }, t("nextHours")) : null,
+    h("ul", { class: "hours" }, ...hours.map((hour) => { const it = sky(hour.code, hour.day); return h("li", {}, h("span", { class: "number" }, timeText(hour.at)), weatherIcon(it.icon, it.text), h("b", {}, degrees(hour.temp))); })),
+    h("h3", { class: "sub" }, t("nextDays")),
+    h("ul", { class: "outlook" }, ...days.map((day) => {
+      const it = sky(day.code);
+      const bar = h("i"); bar.style.insetInline = `${(((day.low - lows) / span) * 100).toFixed(1)}% ${(((highs - day.high) / span) * 100).toFixed(1)}%`;
+      return h("li", {}, h("span", {}, day.key === today ? t("today") : calendar("gregorian", persian()).brief(day.key)), weatherIcon(it.icon, it.text), h("span", { class: "low-end" }, degrees(day.low)), h("span", { class: "range" }, bar), h("span", {}, degrees(day.high)));
+    })),
+    h("h3", { class: "sub" }, t("sunMoon")),
+    h("div", { class: "facts" },
+      h("div", {}, icon("sunrise"), h("span", {}, t("hourSunrise")), h("b", { class: "number" }, timeText(sun.sunrise))),
+      h("div", {}, icon("sun"), h("span", {}, t("hourSunset")), h("b", { class: "number" }, timeText(sun.sunset))),
+      h("div", { class: "full" }, moonGlyph(moonPhase(now)), h("span", {}, t("moonNow")), h("b", {}, words_("moon")[moonName(moonPhase(now))]))),
+    h("p", { class: "source" }, old ? `${t("updated", { time: timeText(data.at) })}. ` : null, credit, h("a", { href: "https://open-meteo.com/", target: "_blank", rel: "noopener" }, "Open-Meteo"), tail),
+  ));
+  view.querySelector(".scroll").scrollTop = kept[0];
+  view.querySelector(".hours").scrollLeft = kept[1];
+}
+
+// ================= Calendar =================
+function setCalendars() {
+  const { calendar: kind, script } = state.settings;
+  const names = persian();
+  cal = calendar(kind, names || (kind === "shamsi" && script === "fa"));
+  const other = kind === "shamsi" ? "gregorian" : "shamsi";
+  otherCal = calendar(other, names || (other === "shamsi" && script === "fa"));
+  const { y, m } = cal.parts(selected);
+  monthShown = { y, m };
+}
+const iranian = () => state.settings.calendar === "shamsi" || persian() || Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Tehran";
+
+function marksOf(byDay) {
+  return (key) => {
+    const list = byDay.get(key) ?? [];
+    const left = list.filter((task) => !task.done).length;
+    const event = occasion(key, persian());
+    const own = state.countdowns.find((entry) => entry.date === key)?.name;
+    return { busy: list.length > 0, cleared: list.length > 0 && !left, off: event?.off && iranian(), event: [event?.name, own].filter(Boolean).join(persian() ? "، " : ", ") || undefined, count: list.length };
+  };
+}
+
+function paintCalendar(turned = 0) {
+  for (const button of $("kinds").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.kind === cal.kind));
+  kindThumb.to($("kinds").querySelector('[aria-pressed="true"]'), kindThumb.placed);
+  const { y, m } = monthShown;
+  $("month-title").textContent = cal.monthTitle(y, m);
+  $("month-title").lang = cal.lang;
+  const [from, to] = [cal.key(y, m, 1), cal.key(y, m, cal.monthLength(y, m))].map((key) => otherCal.parts(key));
+  // "Dec 2026 – Jan 2027"; Shamsi months keep their whole names.
+  const cut = (m) => (otherCal.kind === "gregorian" && !otherCal.persian ? otherCal.monthName(m).slice(0, 3) : otherCal.monthName(m));
+  const [a, b] = [from, to].map((part) => [cut(part.m), otherCal.digits(part.y)]);
+  $("month-other").replaceChildren(h("bdi", { lang: otherCal.lang }, from.y === to.y ? `${a[0]} – ${b[0]} ${b[1]}` : `${a.join(" ")} – ${b.join(" ")}`));
+  for (const [id, by, word] of [["month-back", -1, "backMonth"], ["month-next", 1, "nextMonth"]]) { const next = cal.shift(y, m, by); label($(id), t(word, { name: cal.monthTitle(next.y, next.m) })); }
+  for (const part of [$("week"), $("days"), $("month").querySelector(".month-head")]) part.dir = cal.dir;
+  $("days").lang = $("week").lang = cal.lang;
+  $("week").replaceChildren(...Array.from({ length: 7 }, (_, i) => h("span", {}, cal.letter((cal.weekStart + i) % 7))));
+
+  const mark = marksOf(Map.groupBy(state.tasks, (task) => task.date));
+  const hadFocus = $("days").contains(document.activeElement);
+  $("days").replaceChildren(...monthCells(cal, monthShown, {
+    mark, selected, today,
+    name: (key) => { const { event, off, count } = mark(key); return [cal.long(key), otherCal.long(key), event, off ? t("holiday") : "", count ? plural("taskCount", count) : ""].filter(Boolean).join(", "); },
+  }));
+  if (turned && !calm.on) $("days").animate([{ opacity: 0, transform: `translateX(${turned * (cal.dir === "rtl" ? -1 : 1) * 18}px)` }, { opacity: 1, transform: "none" }], { duration: 420, easing: SPRING });
+  const chosen = $("days").querySelector('[aria-pressed="true"]');
+  if (hadFocus) chosen?.focus({ preventScroll: true });
+  const { event, off } = mark(selected);
+  // Today's date is already beside the clock, so only another day is named here.
+  $("day-note").replaceChildren(...[selected === today ? null : h("bdi", { lang: otherCal.lang }, otherCal.named(selected)), event && selected !== today ? h("br") : null, event ? h("strong", { class: off ? "off" : "" }, event) : null].filter(Boolean));
+}
+
+function select(key) {
+  selected = key;
+  const { y, m } = cal.parts(key);
+  const turned = Math.sign((y - monthShown.y) * 12 + m - monthShown.m);
+  monthShown = { y, m };
+  paintCalendar(turned);
+  paintTasks();
+}
+function turnMonth(by) { monthShown = cal.shift(monthShown.y, monthShown.m, by); paintCalendar(by); }
+
+// ================= Tasks =================
+const byTime = (a, b) => (a.time ?? "99").localeCompare(b.time ?? "99") || Boolean(b.star) - Boolean(a.star);
+const pickerWords = (name) => ({ name, back: t("backMonth", { name: "" }).replace(/[,،]\s*$/, ""), next: t("nextMonth", { name: "" }).replace(/[,،]\s*$/, "") });
+const wheelWords = () => ({ name: t("setTime"), hour: t("hour"), minute: t("minute"), half: t("half"), am: t("am"), pm: t("pm"), set: t("set"), none: t("noTimeNow") });
+const nextHour = () => `${String(Math.min(23, new Date().getHours() + 1)).padStart(2, "0")}:00`;
+
+// A task you tick stays where it is for a moment, so you see it done, and then moves to the finished ones.
+const settling = new Set();
+function finish(task, list) {
+  const done = !task.done;
+  if (done) {
+    settling.add(task.id);
+    setTimeout(act(() => { settling.delete(task.id); paintTasks(); }), calm.on ? 0 : 850);
+  } else settling.delete(task.id);
+  patch(list, task.id, { done });
+  if (done) pop(document.querySelector(`[data-id="${task.id}"] .tick`));
+}
+function askTime(anchor, task) {
+  openTimeWheel(anchor, { time: task.time, suggest: task.date === today ? nextHour() : "09:00", clock24: state.settings.clock24, words: wheelWords(), onPick: act((time) => patch("tasks", task.id, { time })) });
+}
+const askDay = (anchor, start, onPick) => openDayPicker(anchor, { cal, today, selected: start, mark: marksOf(new Map()), words: pickerWords(t("chooseDay")), onPick });
+
+function editText(row, item, list) {
+  const old = row.querySelector(".text");
+  const input = h("textarea", { class: "text", dir: "auto", rows: "1", "aria-label": t("taskText") });
+  input.value = item.text;
+  let cancelled = false;
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") cancelled = true;
+    if (event.key === "Enter" || event.key === "Escape") { event.preventDefault(); event.stopPropagation(); input.blur(); }
+  });
+  input.addEventListener("blur", () => {
+    const { text, time, date, star } = read(input.value.replace(/\s+/g, " "), today);
+    if (cancelled || !text) return paintTasks();
+    if (list === "todos" && (time || date)) return planTodo(item, { text, date: date ?? today, time });
+    patch(list, item.id, list === "todos" ? { text } : { text, time: time ?? item.time, date: date ?? item.date, star: star || item.star });
+  });
+  old.replaceWith(input);
+  input.focus();
+  input.select();
+}
+function planTodo(todo, change = {}) {
+  const id = newId();
+  set("todos", state.todos.filter((entry) => entry.id !== todo.id));
+  set("tasks", [...state.tasks, { id, text: todo.text, date: today, time: null, star: false, done: false, ...change }]);
+  return id;
+}
+// A task dropped on the sun's line takes the time of that place.
+function timeTask(dragged, ms) {
+  const [list, id] = dragged.split(":");
+  const at = new Date(ms);
+  const change = { date: keyOf(at), time: `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}` };
+  const place = state.todos.findIndex((entry) => entry.id === id);
+  const old = list === "todos" ? state.todos[place] : state.tasks.find((entry) => entry.id === id);
+  if (!old) return;
+  let back;
+  if (list === "todos") {
+    const made = planTodo(old, change);
+    back = () => { set("tasks", state.tasks.filter((entry) => entry.id !== made)); set("todos", state.todos.toSpliced(place, 0, old)); };
+  } else {
+    patch("tasks", id, change);
+    back = () => patch("tasks", id, { date: old.date, time: old.time });
+  }
+  toast([t("setFor", { time: timeText(ms) })], t("undo"), act(back));
+}
+
+function taskRow(task, list, { next, late } = {}) {
+  const dated = list === "tasks";
+  const missed = dated && !task.done && task.time && task.date === today && instant(task.date, task.time) < Date.now();
+  const row = h("li", { class: [task.done && "done", next && "next", (missed || late) && "missed"].filter(Boolean).join(" "), "data-id": task.id, draggable: "true" });
+  const menu = (event) => {
+    const dots = event.currentTarget;
+    openMenu(dots, dated ? [
+      { icon: "clock", label: t(task.time ? "changeTime" : "setTime"), leads: true, run: () => askTime(dots, task) },
+      task.time && { icon: "x", label: t("noTime"), run: act(() => patch("tasks", task.id, { time: null })) },
+      { icon: "star", label: t(task.star ? "notImportant" : "important"), run: act(() => patch("tasks", task.id, { star: !task.star })) },
+      "line",
+      { icon: "next-day", turns: true, label: t(task.date < today ? "moveToday" : "nextDay"), run: act(() => patch("tasks", task.id, { date: task.date < today ? today : addDays(task.date, 1) })) },
+      { icon: "calendar", label: t("otherDay"), leads: true, run: () => askDay(dots, task.date, act((date) => patch("tasks", task.id, { date }))) },
+      { icon: "tray", label: t("toAnytime"), run: act(() => { set("todos", [...state.todos, { id: newId(), text: task.text, done: task.done }]); set("tasks", state.tasks.filter((entry) => entry.id !== task.id)); }) },
+      "line",
+      { icon: "trash", label: t("remove"), danger: true, run: act(() => remove("tasks", [task])) },
+    ] : [
+      { icon: "next-day", turns: true, label: t("planToday"), run: act(() => planTodo(task)) },
+      { icon: "calendar", label: t("otherDay"), leads: true, run: () => askDay(dots, selected, act((date) => planTodo(task, { date }))) },
+      "line",
+      { icon: "trash", label: t("remove"), danger: true, run: act(() => remove("todos", [task])) },
+    ], t("more", { name: task.text }));
+  };
+  const words = h("span", { dir: "auto" }, task.text);
+  const text = h("button", { type: "button", class: "text", onclick: () => editText(row, task, list) }, words);
+  // Only a task too long for its row says the rest when you point at it.
+  text.addEventListener("pointerenter", () => { if (words.scrollHeight > words.clientHeight + 3) text.dataset.tip = task.text; });
+  const time = task.time && timeText(instant(task.date, task.time));
+  row.append(
+    h("button", { type: "button", class: "tick", "aria-pressed": String(task.done), "aria-label": t("markDone", { name: task.text }), onclick: act(() => finish(task, list)) }, icon("check")),
+    text,
+    ...(task.star ? [h("span", { class: "star", role: "img", "aria-label": t("importantTask") }, icon("star-on"))] : []),
+    ...(late ? [h("span", { class: "time" }, h("bdi", { lang: cal.lang }, dayName(task.date) ?? cal.short(task.date)))]
+      : time ? [h("button", { type: "button", class: "time", "aria-label": `${time}. ${t("changeTime")}`, "aria-haspopup": "dialog", "aria-expanded": "false", onclick: (event) => askTime(event.currentTarget, task) }, time)] : []),
+    h("button", { type: "button", class: "dots", "aria-label": t("more", { name: task.text }), "aria-haspopup": "menu", "aria-expanded": "false", onclick: menu }, icon("dots")),
+  );
+  row.addEventListener("dragstart", (event) => { event.dataTransfer.setData("text/task", `${list}:${task.id}`); event.dataTransfer.effectAllowed = "move"; row.classList.add("dragged"); });
+  row.addEventListener("dragend", () => row.classList.remove("dragged"));
+  row.addEventListener("contextmenu", (event) => { event.preventDefault(); menu({ currentTarget: row.querySelector(".dots") }); });
+  return row;
+}
+
+let lateOpen = false;
+function paintTasks() {
+  const waits = (task) => !task.done || settling.has(task.id);
+  const list = state.tasks.filter((task) => task.date === selected).sort(byTime);
+  const open = list.filter(waits);
+  const finished = list.filter((task) => !waits(task));
+  const done = list.filter((task) => task.done).length;
+  const now = Date.now();
+  const next = selected === today ? open.find((task) => !task.done && task.time && instant(task.date, task.time) >= now) : null;
+  $("day-title").replaceChildren(dayName(selected) ?? h("bdi", { lang: cal.lang }, cal.named(selected)));
+  $("day-count").textContent = list.length ? (done === list.length ? t("allDone") : t("done", { n: done, all: list.length })) : "";
+  $("go-today").hidden = selected === today;
+
+  // One block for each task; with many, one line.
+  const bar = $("day-bar");
+  bar.hidden = !list.length;
+  bar.setAttribute("aria-valuenow", String(done));
+  bar.setAttribute("aria-valuemax", String(list.length));
+  bar.setAttribute("aria-valuetext", t("done", { n: done, all: list.length }));
+  bar.classList.toggle("many", list.length > 14);
+  if (bar.childElementCount !== list.length) bar.replaceChildren(...list.map(() => h("i")));
+  [...bar.children].forEach((part, i) => part.classList.toggle("full", i < done));
+
+  const late = selected === today ? state.tasks.filter((task) => task.date < today && waits(task)).sort((a, b) => a.date.localeCompare(b.date)) : [];
+  $("late").hidden = !late.length;
+  $("late").querySelector("p").textContent = late.length ? plural("late", late.length) : "";
+  $("late-list").hidden = !lateOpen;
+  $("late-show").textContent = t(lateOpen ? "hide" : "show");
+  $("late-show").setAttribute("aria-expanded", String(lateOpen));
+  flow($("late-list"), lateOpen ? late.map((task) => taskRow(task, "tasks", { late: true })) : []);
+
+  const none = selected === today
+    ? h("li", { class: "nothing" }, h("strong", {}, t("emptyToday")), t("tryTask"))
+    : h("li", { class: "nothing" }, h("strong", {}, t("emptyDay")));
+  flow($("tasks"), open.length ? open.map((task) => taskRow(task, "tasks", { next: task === next })) : finished.length ? [h("li", { class: "nothing" }, h("strong", {}, t(selected === today ? "allDone" : "doneDay")))] : [none]);
+  $("finished").hidden = !finished.length;
+  $("hide-done").setAttribute("aria-expanded", String(!state.hideDone));
+  $("hide-done").querySelector("span").textContent = t("finished", { n: finished.length });
+  flow($("done-list"), state.hideDone ? [] : finished.map((task) => taskRow(task, "tasks")));
+
+  const todos = [...state.todos.filter(waits), ...state.todos.filter((todo) => !waits(todo))];
+  $("anytime").hidden = !todos.length;
+  $("clear-todos").hidden = !state.todos.some((todo) => todo.done);
+  flow($("todos"), todos.map((todo) => taskRow(todo, "todos")));
+  settleTasks();
+  paintAdd();
+}
+const settleTasks = rove($("task-scroll"), (event) => ({ ArrowDown: 1, ArrowUp: -1 })[event.key] ?? 0);
+function moveLate() {
+  const old = new Map(state.tasks.filter((task) => task.date < today && !task.done).map((task) => [task.id, task.date]));
+  set("tasks", state.tasks.map((task) => (old.has(task.id) ? { ...task, date: today } : task)));
+  lateOpen = false;
+  toast([plural("movedToday", old.size)], t("undo"), act(() => set("tasks", state.tasks.map((task) => (old.has(task.id) ? { ...task, date: old.get(task.id) } : task)))));
+}
+
+// ---- adding one ----
+// Words like "tomorrow" or "17:00" are understood as you write; the buttons under the field do the same by hand.
+const blank = () => ({ date: null, time: null, star: false, anytime: false });
+let draft = blank();
+function reading() {
+  const said = read($("task-text").value, today);
+  const written = Boolean(said.text);
+  const date = (written && said.date) || draft.date;
+  const time = (written && said.time) || draft.time;
+  return { text: said.text, date, time, star: said.star || draft.star, anytime: draft.anytime && !date && !time, found: written && Boolean(said.date || said.time), saidTime: written && Boolean(said.time), saidDay: written && Boolean(said.date) };
+}
+function paintAdd() {
+  const now = reading();
+  const chip = (node, words, found) => {
+    const spot = node.querySelector("span") ?? node;
+    if (spot.textContent !== words) spot.replaceChildren(h("bdi", {}, words));
+    if (found && !node.classList.contains("found")) pop(node);
+    node.classList.toggle("found", Boolean(found));
+  };
+  const day = now.anytime ? t("anytime") : dayWords(now.date ?? selected);
+  chip($("task-goes"), day, now.saidDay || Boolean(draft.date) || now.anytime);
+  $("task-goes").setAttribute("aria-label", t("goesTo", { day }));
+  chip($("task-time"), now.time ? timeText(instant(today, now.time)) : t("time"), Boolean(now.time));
+  $("task-time").setAttribute("aria-label", now.time ? `${timeText(instant(today, now.time))}. ${t("changeTime")}` : t("setTime"));
+  $("task-star").setAttribute("aria-pressed", String(now.star));
+  swapIcon($("task-star"), now.star ? "star-on" : "star");
+}
+function openAdd(yes) { $("add-task").classList.toggle("open", yes); $("task-text").placeholder = t(yes ? "taskExample" : "newTask"); }
+function chooseGoes(event) {
+  const chip = event.currentTarget;
+  const go = (change) => () => { Object.assign(draft, { anytime: false, date: null }, change); paintAdd(); $("task-text").focus(); };
+  openMenu(chip, [
+    { icon: "calendar", label: dayWords(selected), leads: true, run: go({}) },
+    selected !== today && { icon: "calendar", label: t("today"), leads: true, run: go({ date: today }) },
+    { icon: "next-day", turns: true, label: t("tomorrow"), leads: true, run: go({ date: addDays(today, 1) }) },
+    { icon: "calendar", label: t("chooseDay"), leads: true, run: () => askDay(chip, draft.date ?? selected, (date) => go({ date })()) },
+    "line",
+    { icon: "tray", label: t("anytime"), leads: true, run: go({ anytime: true, time: null }) },
+  ], t("chooseDay"));
+}
+
+// ---- one task, opened from the sky ----
+function openTask(task, from) {
+  if (from.getAttribute("aria-expanded") === "true") return;
+  const at = instant(task.date, task.time);
+  const left = at - Date.now();
+  const running = state.focus.endsAt && state.focus.on === task.id;
+  let close;
+  const done = h("button", { type: "button", class: `button${task.done ? " settled" : ""}`, onclick: act(() => {
+    finish(state.tasks.find((entry) => entry.id === task.id) ?? task, "tasks");
+    if (task.done) return close();
+    done.classList.add("settled");
+    done.replaceChildren(icon("check"), t("isDone"));
+    pop(done);
+    setTimeout(() => close(), calm.on ? 0 : 620);
+  }) }, icon("check"), t(task.done ? "isDone" : "markIt"));
+  const node = h("div", { class: "task-card", role: "dialog" },
+    h("p", { class: `when${left < 0 && !task.done ? " over" : ""}` }, left < 0 ? t("agoTime", { gap: gap(-left) }) : t("inTime", { gap: gap(left) })),
+    h("p", { class: "big" }, timeText(at)),
+    h("h2", { dir: "auto" }, task.text), done,
+    task.done ? null : h("div", { class: "row" },
+      h("button", { type: "button", class: "button soft", onclick: () => { close(); if (!running) startFocus(task.id); showView("focus"); } }, icon("focus"), running ? t("focusing") : t("focusFor", { n: state.focus.minutes })),
+      h("button", { type: "button", class: "button soft", onclick: () => { close(); askTime(from, task); } }, icon("clock"), t("time"))));
+  close = floating(from, node, task.text);
+  done.focus({ preventScroll: true });
+}
+
+// ================= Notes =================
+function paintPad(glide = true) {
+  for (const tab of ["tasks", "notes"]) {
+    const chosen = tab === state.padTab;
+    const button = $(`tab-${tab}`);
+    button.setAttribute("aria-selected", String(chosen));
+    button.tabIndex = chosen ? 0 : -1;
+    swapIcon(button, tab === "tasks" ? `tasks${chosen ? "-on" : ""}` : `note${chosen ? "-on" : ""}`);
+    $(`pad-${tab}`).classList.toggle("shown", chosen);
+  }
+  padThumb.to($(`tab-${state.padTab}`), glide);
+}
+function paintNotes() {
+  // While someone is typing here, leave the notes alone.
+  if (document.hasFocus() && document.activeElement?.closest("#note-list")) return;
+  $("note-list").replaceChildren(...(state.notes.length ? state.notes.map(noteCard) : [h("div", { class: "nothing" }, h("strong", {}, t("emptyNotes")), t("emptyNotesHint"))]));
+}
+function noteCard(note) {
+  const key = keyOf(new Date(note.at));
+  const text = h("textarea", {
+    dir: "auto", "aria-label": t("note"), placeholder: t("writeNote"),
+    oninput: (event) => patch("notes", note.id, { text: event.target.value }),
+    // An abandoned empty note tidies itself away.
+    onblur: (event) => { if (!event.target.value.trim()) set("notes", state.notes.filter((entry) => entry.id !== note.id)); },
+  });
+  text.value = note.text;
+  return h("article", { class: "note", "data-id": note.id }, text, h("footer", {}, h("time", { datetime: key }, dayName(key) ?? dayText(key)),
+    h("button", { type: "button", class: "icon-button", tip: t("remove"), onclick: (event) => { event.currentTarget.blur(); const written = state.notes.find((entry) => entry.id === note.id); if (written) remove("notes", [written]); } }, icon("trash"))));
+}
+function newNote() {
+  showView("tasks");
+  set("padTab", "notes");
+  set("notes", [{ id: newId(), text: "", at: Date.now() }, ...state.notes]);
+  const card = $("note-list").querySelector(".note");
+  card?.animate([{ opacity: 0, transform: "scale(0.9)" }, { opacity: 1, transform: "none" }], { duration: calm.on ? 1 : 420, easing: SPRING });
+  card?.querySelector("textarea").focus();
+}
+
+// ================= Photos =================
+let shownPhoto = null;
+let queue = [];
+let slideTimer;
+const same = (a, b) => a && b && a.item === b.item;
+
+function refillQueue() {
+  queue = photos.shownPhotos();
+  for (let i = queue.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [queue[i], queue[j]] = [queue[j], queue[i]]; }
+  if (queue.length > 1 && same(queue.at(-1), shownPhoto)) queue.unshift(queue.pop());
+}
+async function nextPhoto(tries = 4) {
+  clearTimeout(slideTimer);
+  if (!queue.length) refillQueue();
+  const photo = queue.pop();
+  if (!photo) return;
+  try {
+    const src = await photos.photoSource(photo);
+    const image = h("img", { alt: "", src });
+    await image.decode();
+    const ratio = image.naturalWidth / image.naturalHeight;
+    // Photos close to the frame's shape fill it; tall or very wide ones are shown whole.
+    const fills = ratio > 0.95 && ratio < 1.9;
+    image.className = fills ? "fill" : "fit";
+    const old = [...$("slides").children];
+    $("slides").append(h("div", {}, fills ? null : h("img", { alt: "", src, class: "back" }), image));
+    setTimeout(() => old.forEach((node) => node.remove()), 1000);
+    shownPhoto = photo;
+  } catch {
+    if (tries > 1) return nextPhoto(tries - 1);
+  }
+  planSlide();
+}
+function planSlide() {
+  clearTimeout(slideTimer);
+  if (state.settings.slideEvery && !state.photosHidden) slideTimer = setTimeout(() => (document.hidden ? planSlide() : nextPhoto()), state.settings.slideEvery * 1000);
+}
+function paintPhotos() {
+  const all = photos.shownPhotos();
+  const hidden = state.photosHidden;
+  $("photos").classList.toggle("covered-up", hidden && all.length > 0);
+  $("photos").classList.toggle("empty", !all.length);
+  $("hide-photos").setAttribute("aria-pressed", String(hidden));
+  label($("hide-photos"), t(hidden ? "showPhotos" : "hidePhotos"));
+  swapIcon($("hide-photos"), hidden ? "eye" : "eye-off");
+  $("shuffle").hidden = all.length < 2;
+  if (!all.length) { $("slides").replaceChildren(); shownPhoto = null; }
+  else if (!all.some((photo) => same(photo, shownPhoto))) { queue = []; nextPhoto(); }
+  else planSlide();
+}
+function paintAlbums() {
+  const list = $("album-list");
+  if (!list) return;
+  list.hidden = !state.albums.length;
+  rebuild(list, state.albums.map((album) => h("li", { class: "album-row", "data-id": album.id },
+    h("div", {}, h("strong", {}, name_(album.name)), h("span", { class: "quiet" }, plural("photoCount", album.items.length))),
+    h("input", { type: "checkbox", class: "switch", role: "switch", checked: album.shown, "aria-label": t("showAlbum", { name: album.name }), onchange: (event) => patch("albums", album.id, { shown: event.target.checked }) }),
+    h("button", { type: "button", class: "icon-button", tip: t("deleteAlbum", { name: album.name }), onclick: () => dropAlbum(album) }, icon("trash")),
+  )));
+}
+async function dropAlbum({ id, name }) {
+  const at = state.albums.findIndex((album) => album.id === id);
+  const album = await photos.dropAlbum(id);
+  const [start, end] = t("deleted", { name: "\u0000" }).split("\u0000");
+  toast([start, name_(name), end], t("undo"), () => set("albums", state.albums.toSpliced(at, 0, album)), photos.emptyTrash);
+}
+function buildAlbums() {
+  const say = (text, bad) => { const line = $("album-status"); line.textContent = text; line.classList.toggle("bad", Boolean(bad)); };
+  const files = (props) => h("input", { type: "file", hidden: true, ...props, onchange: async (event) => {
+    const chosen = [...event.target.files];
+    event.target.value = "";
+    if (!chosen.length) return;
+    const { added, failed, found } = await photos.addFromComputer(chosen, (n, all) => say(t("adding", { n, all })), t("myPhotos"));
+    say(found ? [added && plural("added", added), failed && t("someFailed", { n: failed })].filter(Boolean).join(" ") : t("noImages"), !added);
+  } });
+  const pick = files({ id: "photo-files", accept: "image/*", multiple: true });
+  const folder = files({ id: "photo-folder", webkitdirectory: true });
+  const link = h("input", { class: "input", id: "google-link", type: "text", inputmode: "url", dir: "ltr", autocomplete: "off", spellcheck: "false", placeholder: "https://photos.app.goo.gl/…", "aria-label": t("albumLink") });
+  const add = async (event) => {
+    event.preventDefault();
+    if (!photos.isGoogleLink(link.value)) return say(t("badAlbum"), true);
+    say(t("opening"));
+    try {
+      const count = await photos.addFromGoogle(link.value);
+      link.value = "";
+      say(plural("added", count));
+    } catch (error) { say(t(error.message === "empty" ? "emptyAlbum" : "noGoogle"), true); }
+  };
+  dialogFrame($("albums"), "albums-title", t("albumsTitle"), t("close"),
+    h("ul", { class: "group", id: "album-list" }),
+    h("h3", {}, t("fromComputer")), h("p", { class: "hint" }, t("fromComputerHint")),
+    h("div", { class: "row" }, h("button", { type: "button", class: "button", onclick: () => pick.click() }, t("choosePhotos")), h("button", { type: "button", class: "button soft", onclick: () => folder.click() }, t("chooseFolder")), pick, folder),
+    h("h3", {}, t("fromGoogle")), h("p", { class: "hint" }, t("fromGoogleHint")),
+    h("form", { class: "small-form", id: "add-google", onsubmit: add }, link, h("button", { type: "submit", class: "button" }, t("addAlbum"))),
+    h("p", { class: "status", id: "album-status", role: "status" }),
+    h("div", { class: "group" }, h("label", { class: "setting field" }, h("span", {}, t("changePhoto")), choice("slide-every", [["10", t("every10")], ["30", t("every30")], ["60", t("every60")], ["300", t("every300")], ["0", t("every0")]], String(state.settings.slideEvery), (value) => setting({ slideEvery: Number(value) })))));
+  paintAlbums();
+}
+const choice = (id, options, value, run) => { const node = h("select", { id, onchange: (event) => run(event.target.value) }, ...options.map(([key, text]) => h("option", { value: key }, text))); node.value = value; return node; };
+
+// ================= Shortcuts =================
+const PLATES = [["#3f7fe8", "#2457c9"], ["#2a9d6e", "#13704b"], ["#d96a2b", "#b0460f"], ["#8462dc", "#5a39b8"], ["#d24a6d", "#a62548"], ["#4f6076", "#28364a"], ["#178f9c", "#0b6672"], ["#b57a12", "#8a5706"]].map(([a, b]) => `linear-gradient(160deg, ${a}, ${b})`);
+function readLink(text) {
+  const value = text.trim();
+  try {
+    const url = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(value) ? value : `https://${value}`);
+    return /^https?:$/.test(url.protocol) && !/\s/.test(value) && (/\.[a-z\u0600-\u06ff]{2,}$/i.test(url.hostname) || url.hostname === "localhost" || /^\d+(\.\d+){3}$/.test(url.hostname)) ? url.href : null;
+  } catch { return null; }
+}
+const siteName = (href) => { const name = new URL(href).hostname.replace(/^www\./, "").split(".")[0]; return name.charAt(0).toUpperCase() + name.slice(1); };
+const favicon = (url) => `chrome-extension://${chrome.runtime.id}/_favicon/?pageUrl=${encodeURIComponent(url)}&size=64`;
+
+// One letter on each plate, or two when another shortcut starts with the same one: "Nt" for Notion beside "Nb" for Nobitex.
+let marks = { of: "", all: new Map() };
+function initials({ id }) {
+  const of = JSON.stringify(state.links.map((link) => [link.id, link.name]));
+  if (of !== marks.of) marks = { of, all: markLinks() };
+  return marks.all.get(id) ?? "?";
+}
+function markLinks() {
+  const letters = (text) => [...text.trim().toLowerCase()];
+  const [all, taken] = [new Map(), new Set()];
+  for (const { id, name } of state.links) {
+    const mine = letters(name);
+    const first = (mine[0] ?? "?").toUpperCase();
+    const twins = state.links.filter((other) => other.id !== id && letters(other.name)[0] === mine[0]).map((other) => letters(other.name));
+    const spots = [...mine.keys()].filter((i) => i > 0 && /[\p{L}\p{N}]/u.test(mine[i]));
+    const free = (i) => !taken.has(first + mine[i]);
+    const at = spots.find((i) => free(i) && twins.every((twin) => twin[i] !== mine[i])) ?? spots.find(free) ?? spots[0];
+    const mark = twins.length && at ? first + mine[at] : first;
+    taken.add(mark);
+    all.set(id, mark);
+  }
+  return all;
+}
+function sitePlate(link) {
+  let tint = 7; // the same site always gets the same colour
+  for (const mark of new URL(link.url).hostname) tint = (Math.imul(tint, 31) + mark.charCodeAt(0)) >>> 0;
+  const plate = h("span", { class: "plate" }, h("span", { class: `letter${initials(link).length > 1 ? " two" : ""}` }, initials(link)));
+  plate.style.background = PLATES[((tint ^ (tint >>> 9)) >>> 0) % PLATES.length];
+  const image = new Image();
+  image.alt = "";
+  image.src = favicon(link.url);
+  // Chrome only has icons for sites you've visited; it sends a grey globe for the rest, so keep the letter then.
+  image.decode().then(async () => { if (!(await isPlaceholder(image))) { plate.style.background = ""; plate.replaceChildren(image); } }).catch(() => {});
+  return plate;
+}
+let placeholder;
+function pixels(image) {
+  const context = new OffscreenCanvas(32, 32).getContext("2d");
+  context.drawImage(image, 0, 0, 32, 32);
+  return context.getImageData(0, 0, 32, 32).data.join();
+}
+async function isPlaceholder(image) {
+  placeholder ??= (async () => { const globe = new Image(); globe.src = favicon("https://no-such-site.invalid/"); await globe.decode(); return pixels(globe); })().catch(() => null);
+  return pixels(image) === (await placeholder);
+}
+
+// One icon on the dock.
+function dockItem(link) {
+  const node = h("li", { "data-id": link.id, "data-name": link.name },
+    h("a", { href: link.url, target: isFloating ? "_blank" : undefined, rel: "noopener", draggable: "false", "aria-label": link.name }, sitePlate(link)),
+    h("button", { type: "button", class: "dots", "aria-label": t("more", { name: link.name }), "aria-haspopup": "menu", "aria-expanded": "false", onclick: (event) => linkMenu(event.currentTarget, link.id) }, icon("dots")));
+  node.addEventListener("contextmenu", (event) => { event.preventDefault(); linkMenu(node.querySelector(".dots"), link.id); });
+  return node;
+}
+const linkStamp = (link) => `${link.name} ${link.url} ${initials(link)} ${root.lang}`;
+let dockNodes = new Map();
+const moreLinks = h("li", { class: "adder" }, h("button", { type: "button", class: "new", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: (event) => openAllLinks(event.currentTarget) }, icon("links")));
+function paintDock() {
+  const nodes = new Map();
+  for (const link of state.links) {
+    const kept = dockNodes.get(link.id);
+    const node = kept?.stamp === linkStamp(link) ? kept : dockItem(link);
+    node.stamp = linkStamp(link);
+    nodes.set(link.id, node);
+  }
+  const add = dockNodes.get("+") ?? h("li", { class: "adder" }, h("button", { type: "button", class: "new", onclick: (event) => openLinkForm(null, event.currentTarget) }, icon("plus")));
+  add.dataset.name = t("addShortcut");
+  add.firstElementChild.setAttribute("aria-label", t("addShortcut"));
+  nodes.set("+", add);
+  const glide = dockNodes.size > 0;
+  dockNodes = nodes;
+  $("dock").classList.toggle("bare", !state.links.length);
+  $("dock-hint").textContent = t("emptyLinks");
+  moreLinks.dataset.name = t("allLinks");
+  moreLinks.firstElementChild.setAttribute("aria-label", t("allLinks"));
+  dock.fill([...nodes].map(([id, node]) => ({ id, node })), { id: "more", node: moreLinks }, glide);
+  settleDock();
+  if (allLinks?.isConnected) fillAllLinks();
+}
+// Every shortcut with its name, in one sheet: for when there are more than the dock can hold.
+let allLinks = null;
+function fillAllLinks() {
+  const at = [...allLinks.children].findIndex((row) => row.contains(document.activeElement));
+  allLinks.replaceChildren(...state.links.map((link) => {
+    const item = h("li", { "data-id": link.id },
+      h("a", { href: link.url, target: isFloating ? "_blank" : undefined, rel: "noopener", draggable: "false" }, sitePlate(link), h("span", { class: "name", dir: "auto" }, link.name)),
+      h("button", { type: "button", class: "dots", "aria-label": t("more", { name: link.name }), "aria-haspopup": "menu", "aria-expanded": "false", onclick: (event) => linkMenu(event.currentTarget, link.id) }, icon("dots")));
+    item.addEventListener("contextmenu", (event) => { event.preventDefault(); linkMenu(item.querySelector(".dots"), link.id); });
+    return item;
+  }), h("li", { "data-id": "+" }, h("button", { type: "button", class: "new", onclick: () => openLinkForm(null, moreLinks.firstElementChild) }, h("span", { class: "plate" }, icon("plus")), h("span", { class: "name" }, t("addShortcut")))));
+  allLinks.settle();
+  if (at >= 0) allLinks.children[Math.min(at, state.links.length)].querySelector("a, button").focus();
+}
+function openAllLinks(from) {
+  if (from.getAttribute("aria-expanded") === "true") return;
+  allLinks = h("ul");
+  const side = root.dir === "rtl" ? -1 : 1;
+  allLinks.settle = rove(allLinks, (event) => ({ ArrowRight: side, ArrowLeft: -side, ArrowDown: 5, ArrowUp: -5 })[event.key] ?? 0);
+  fillAllLinks();
+  floating(from, h("div", { class: "all-links", role: "dialog" }, allLinks), t("allLinks"));
+  allLinks.settle();
+  allLinks.querySelector("a")?.focus({ preventScroll: true });
+}
+const settleDock = rove($("dock-list"), (event) => { const side = root.dir === "rtl" ? -1 : 1; return { ArrowRight: side, ArrowLeft: -side, ArrowDown: dock.cols, ArrowUp: -dock.cols }[event.key] ?? 0; });
+
+// In small windows the shortcuts are tiles with their names.
+let page = 0;
+function linkRoom() {
+  const side = (Math.min(580, innerWidth) - 50) / 4;
+  const room = innerHeight - 250 - (photos.shownPhotos().length ? 160 : 0);
+  return Math.max(2, Math.floor((room + 10) / (Math.min(112, side) + 10))) * 4 - 1;
+}
+function paintLinks() {
+  if (!small.matches) { if ($("links").childElementCount) { $("links").replaceChildren(); surfaces.scan(); } return paintDock(); }
+  const room = linkRoom();
+  const pages = Math.max(1, Math.ceil(state.links.length / room));
+  page = Math.min(page, pages - 1);
+  const shown = state.links.slice(page * room, page * room + room);
+  const old = new Map([...$("links").querySelectorAll(".tile[data-id]")].map((node) => [node.dataset.id, node]));
+  const tiles = shown.map((link) => {
+    const kept = old.get(link.id);
+    if (kept && kept.stamp === linkStamp(link)) return kept;
+    const tile = h("li", { class: "tile glass", "data-kind": "tile", "data-press": true, "data-id": link.id },
+      h("a", { href: link.url, target: isFloating ? "_blank" : undefined, rel: "noopener", draggable: "false" }, sitePlate(link), h("span", { class: "name", dir: "auto" }, link.name)),
+      h("button", { type: "button", class: "dots", "aria-label": t("more", { name: link.name }), "aria-haspopup": "menu", "aria-expanded": "false", onclick: (event) => linkMenu(event.currentTarget, link.id) }, icon("dots")));
+    tile.stamp = linkStamp(link);
+    tile.addEventListener("contextmenu", (event) => { event.preventDefault(); linkMenu(tile.querySelector(".dots"), link.id); });
+    return tile;
+  });
+  const add = $("links").querySelector(".tile.adder") ?? h("li", { class: "tile glass adder", "data-kind": "tile", "data-press": true }, h("button", { type: "button", class: "new", onclick: (event) => openLinkForm(null, event.currentTarget) }, icon("plus")));
+  label(add.firstElementChild, t("addShortcut"));
+  const dots = pages > 1 ? [h("li", { class: "pages" }, ...Array.from({ length: pages }, (_, i) => h("button", { type: "button", "aria-label": t("morePages", { n: i + 1 }), "aria-current": String(i === page), onclick: () => { page = i; paintLinks(); } })))] : [];
+  $("links").replaceChildren(...tiles, add, ...dots);
+  surfaces.scan();
+}
+function linkMenu(anchor, id) {
+  const link = state.links.find((entry) => entry.id === id);
+  const at = state.links.indexOf(link);
+  const move = (by) => () => { const rest = state.links.filter((entry) => entry !== link); glideTiles(() => set("links", rest.toSpliced(at + by, 0, link))); };
+  openMenu(anchor, [
+    { icon: "edit", label: t("edit"), leads: true, run: () => openLinkForm(link, anchor) },
+    at > 0 && { icon: persian() ? "next" : "back", label: t("moveEarlier"), run: move(-1) },
+    at < state.links.length - 1 && { icon: persian() ? "back" : "next", label: t("moveLater"), run: move(1) },
+    "line",
+    { icon: "trash", label: t("remove"), danger: true, run: () => glideTiles(() => remove("links", [link])) },
+  ], t("more", { name: link.name }));
+}
+function openLinkForm(link, from) {
+  const url = h("input", { name: "url", type: "text", inputmode: "url", dir: "ltr", autocomplete: "off", spellcheck: "false", placeholder: "youtube.com", value: link?.url ?? "" });
+  const name = h("input", { name: "name", type: "text", dir: "auto", autocomplete: "off", placeholder: "YouTube", value: link?.name ?? "" });
+  const status = h("p", { class: "status bad", role: "alert" });
+  dialogFrame($("link-form"), "link-title", t(link ? "editShortcut" : "addShortcut"), t("close"), h("form", { class: "stack", onsubmit: (event) => {
+    event.preventDefault();
+    const href = readLink(url.value);
+    if (!href) { status.textContent = t("badAddress"); return url.focus(); }
+    const next = { id: link?.id ?? newId(), url: href, name: name.value.trim() || siteName(href) };
+    closeDialog($("link-form"));
+    if (link) return patch("links", link.id, next);
+    page = Infinity;
+    glideTiles(() => set("links", [...state.links, next]));
+    if (small.matches) pop($("links").querySelector(`[data-id="${next.id}"] .plate`));
+  } }, h("label", { class: "field" }, t("webAddress"), url), h("label", { class: "field" }, t("linkName"), name), status, h("button", { type: "submit", class: "button" }, t("saveShortcut"))));
+  openDialog($("link-form"), from);
+  url.focus();
+}
+// Tiles spring to their new places, glass and all.
+function glideTiles(change, held) {
+  if (!small.matches) return change(); // the dock moves its own icons
+  const before = new Map([...$("links").querySelectorAll(".tile")].map((tile) => [tile, surfaces.of(tile)]).filter(([, surface]) => surface).map(([tile, surface]) => [tile, [surface.x + surface.shiftX.value, surface.y + surface.shiftY.value]]));
+  change();
+  surfaces.measure();
+  for (const [tile, [x, y]] of before) {
+    const surface = surfaces.of(tile);
+    if (!surface || !tile.isConnected || tile === held) continue;
+    if (Math.abs(x - surface.x) + Math.abs(y - surface.y) < 1) continue;
+    surface.shiftX.set(x - surface.x).to(0, { response: 0.42, damping: 0.72 });
+    surface.shiftY.set(y - surface.y).to(0, { response: 0.42, damping: 0.72 });
+  }
+}
+// Drag a tile to a new place, like on a phone's home screen.
+$("links").addEventListener("pointerdown", (event) => {
+  const tile = event.target.closest(".tile[data-id]");
+  if (!tile || event.button || event.target.closest(".dots") || event.pointerType === "touch") return;
+  const start = [event.clientX, event.clientY];
+  let lifted = null;
+  const move = (e) => {
+    const [dx, dy] = [e.clientX - start[0], e.clientY - start[1]];
+    if (!lifted) {
+      if (Math.hypot(dx, dy) < 9) return;
+      surfaces.held = null;
+      lifted = surfaces.of(tile);
+      tile.setPointerCapture(event.pointerId);
+      tile.classList.add("lifted");
+      $("links").classList.add("dragging");
+      lifted.start = null;
+      lifted.home = [lifted.x, lifted.y];
+      lifted.scaleX.to(1.09, { response: 0.3, damping: 0.7 });
+      lifted.scaleY.to(1.09, { response: 0.3, damping: 0.7 });
+    }
+    const [x, y] = [lifted.home[0] + dx, lifted.home[1] + dy];
+    lifted.shiftX.to(x - lifted.x, { response: 0.12, damping: 1 });
+    lifted.shiftY.to(y - lifted.y, { response: 0.12, damping: 1 });
+    const tiles = [...$("links").querySelectorAll(".tile[data-id]")];
+    const over = tiles.find((node) => { if (node === tile) return false; const box = surfaces.of(node); return Math.abs(box.x - x) < box.w * 0.5 && Math.abs(box.y - y) < box.h * 0.5; });
+    if (over) {
+      const forward = tiles.indexOf(over) > tiles.indexOf(tile);
+      const [sx, sy] = [lifted.x + lifted.shiftX.value, lifted.y + lifted.shiftY.value];
+      glideTiles(() => (forward ? over.after(tile) : over.before(tile)), tile);
+      lifted.shiftX.set(sx - lifted.x).to(x - lifted.x);
+      lifted.shiftY.set(sy - lifted.y).to(y - lifted.y);
+    }
+  };
+  const stop = () => {
+    removeEventListener("pointermove", move);
+    for (const name of ["pointerup", "pointercancel"]) removeEventListener(name, stop);
+    if (!lifted) return;
+    // Letting go must not open the site. Some browsers send no click after a drag, so stop listening soon after.
+    const swallow = (e) => { e.preventDefault(); e.stopPropagation(); };
+    addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(() => { removeEventListener("click", swallow, { capture: true }); $("links").classList.remove("dragging"); tile.classList.remove("lifted"); }, 60);
+    lifted.released();
+    const order = [...$("links").querySelectorAll(".tile[data-id]")].map((node) => node.dataset.id);
+    const room = linkRoom();
+    const moved = order.map((id) => state.links.find((link) => link.id === id)).filter(Boolean);
+    set("links", state.links.toSpliced(page * room, moved.length, ...moved));
+  };
+  addEventListener("pointermove", move);
+  for (const name of ["pointerup", "pointercancel"]) addEventListener(name, stop);
+});
+
+// ================= Heads, menus and small forms shared by the sections =================
+// Every section names itself, and leads back to the tasks (in small windows the tabs below do that).
+const viewHead = (title) => h("header", { class: "view-head" }, h("button", { type: "button", class: "icon-button back", "aria-label": t("backToTasks"), onclick: () => showView("tasks") }, icon("leave")), h("h2", {}, ...title));
+const rowMenu = (name, items) => h("button", { type: "button", class: "icon-button dots", "aria-label": t("more", { name }), "aria-haspopup": "menu", "aria-expanded": "false", onclick: (event) => openMenu(event.currentTarget, items(event.currentTarget), t("more", { name })) }, icon("dots"));
+// A form of two rows shows only its first until you write in it.
+function unfold(form, name) {
+  form.classList.add("folds");
+  form.addEventListener("focusin", () => form.classList.add("open"));
+  form.addEventListener("focusout", () => setTimeout(() => { if (!form.contains(document.activeElement) && !name.value && !document.querySelector(".menu")) form.classList.remove("open"); }));
+}
+const ideas = (list, make) => h("div", { class: "ideas" }, ...list.map(([text, item]) => h("button", { type: "button", onclick: act(() => make(item)) }, icon("plus"), name_(text))));
+
+// A one-line form in a small sheet: a new name, or a new number.
+function askText(anchor, { name, value, numeric, save }) {
+  const input = h("input", { class: "input", dir: "auto", autocomplete: "off", inputmode: numeric ? "numeric" : undefined, "aria-label": name });
+  input.value = value;
+  const node = h("form", { class: "time-sheet stack", role: "dialog", onsubmit: act((event) => { event.preventDefault(); const text = input.value.trim(); if (!text) return input.focus(); close(); save(numeric ? readNumber(text) : text); }) }, h("label", { class: "field" }, name, input), h("button", { type: "submit", class: "button" }, t("save")));
+  const close = floating(anchor, node, name);
+  input.focus({ preventScroll: true });
+  input.select();
+}
+const renames = (list, item) => ({ icon: "edit", label: t("rename"), leads: true, run: () => askText(document.querySelector(`#panel [data-id="${item.id}"] .dots`), { name: t("name"), value: item.name, save: (name) => patch(list, item.id, { name }) }) });
+
+// ================= Goals =================
+function niceStep(target) {
+  if (target <= 100) return 1;
+  const rough = target / 50;
+  const size = 10 ** Math.floor(Math.log10(rough));
+  return [1, 2, 5, 10].map((n) => n * size).find((n) => n >= rough) ?? rough;
+}
+function goalWhen(goal) {
+  if (goal.current >= goal.target) return t("reached");
+  if (!goal.by) return "";
+  const left = daysBetween(today, goal.by);
+  return left < 0 ? plural("daysOver", -left) : left === 0 ? t("dueToday") : plural("daysLeft", left);
+}
+// "5 to go, 1 every 16 days": what it takes to be there in time.
+function goalPace(goal) {
+  const [left, days] = [goal.target - goal.current, goal.by ? daysBetween(today, goal.by) : 0];
+  if (left <= 0 || days <= 0) return null;
+  const words = { left: goal.target >= 10000 ? brief(left) : amount(left) };
+  const rate = left / days;
+  if (rate < 0.75) return t("paceEvery", { ...words, n: Math.round(days / left) });
+  return Math.round(rate) === 1 ? t("paceOneDay", words) : t("paceDay", { ...words, n: rate >= 10000 ? brief(rate) : amount(Math.ceil(rate)) });
+}
+const barFill = (share) => { const fill = h("i"); fill.style.setProperty("--share", share.toFixed(4)); return fill; };
+let goalBy = null;
+function paintGoals() {
+  const view = $("view-goals");
+  if (!view.childElementCount) {
+    const name = h("input", { class: "input wide", name: "name", type: "text", dir: "auto", autocomplete: "off", placeholder: t("newGoal"), "aria-label": t("newGoal") });
+    const target = h("input", { class: "input count-field", name: "target", type: "text", inputmode: "numeric", autocomplete: "off", placeholder: t("howMany"), "aria-label": t("goalTarget") });
+    const by = h("button", { type: "button", class: "chip", id: "goal-by", onclick: () => askLater(by, goalBy ?? addDays(today, 30), (date) => { goalBy = date; paintGoals(); }) });
+    view.append(viewHead([t("goals")]), h("div", { class: "scroll" }, h("ul", { id: "goal-list" })), h("form", { class: "small-form", id: "add-goal", onsubmit: act((event) => {
+      event.preventDefault();
+      if (!name.value.trim()) return name.focus();
+      set("goals", [...state.goals, { id: newId(), name: name.value.trim(), target: readNumber(target.value) || 1, current: 0, by: goalBy }]);
+      event.target.reset();
+      goalBy = null;
+      paintGoals();
+    }) }, name, target, by, h("button", { type: "submit", class: "go", "aria-label": t("addGoal"), "data-tip": t("addGoal") }, icon("plus"))));
+    unfold($("add-goal"), name);
+  }
+  $("goal-by").textContent = goalBy ? t("finishBy", { day: cal.dated(goalBy, today) }) : t("noFinish");
+  flow($("goal-list"), state.goals.length ? state.goals.map((goal) => {
+    const reached = goal.current >= goal.target;
+    const step = niceStep(goal.target);
+    const change = act((value) => patch("goals", goal.id, { current: Math.max(0, value) }));
+    return h("li", { class: `goal${reached ? " reached" : ""}`, "data-id": goal.id },
+      h("div", { class: "line" }, h("strong", { dir: "auto" }, goal.name), h("span", { class: "quiet" }, goalWhen(goal)), rowMenu(goal.name, (from) => [
+        renames("goals", goal),
+        { icon: "goals", label: t("changeTarget"), leads: true, run: () => askText(from, { name: t("goalTarget"), value: amount(goal.target), numeric: true, save: (target) => target > 0 && patch("goals", goal.id, { target }) }) },
+        { icon: "calendar", label: t("changeDate"), leads: true, run: () => askLater(from, goal.by && goal.by > today ? goal.by : addDays(today, 30), act((date) => patch("goals", goal.id, { by: date }))) },
+        goal.by && { icon: "x", label: t("noFinish"), run: act(() => patch("goals", goal.id, { by: null })) },
+        "line",
+        { icon: "trash", label: t("remove"), danger: true, run: act(() => remove("goals", [goal])) },
+      ])),
+      h("div", { class: "bar", role: "progressbar", "aria-label": goal.name, "aria-valuemin": "0", "aria-valuemax": String(goal.target), "aria-valuenow": String(Math.min(goal.current, goal.target)) }, barFill(Math.min(1, goal.current / goal.target))),
+      goalPace(goal) ? h("p", { class: "quiet pace" }, goalPace(goal)) : null,
+      h("div", { class: `steps${goal.target >= 1e5 ? " long" : ""}` },
+        h("button", { type: "button", class: "step less", "aria-label": t("takeAway", { n: amount(step) }), onclick: () => change(goal.current - step) }, stepText("−", step)),
+        h("label", {}, h("input", { class: "count", inputmode: "decimal", "aria-label": t("goalProgress", { name: goal.name }), value: amount(goal.current), onchange: (event) => change(readNumber(event.target.value) || 0) }), t("ofTarget", { n: amount(goal.target) })),
+        h("button", { type: "button", class: "step more", "aria-label": t("addSome", { n: amount(step) }), onclick: () => change(goal.current + step) }, stepText("+", step))));
+  }) : [h("li", { class: "nothing" }, h("strong", {}, t("emptyGoals"))), h("li", {}, ideas(words_("goalIdeas").map(([text, name, target]) => [text, { name, target }]), ({ name, target }) => set("goals", [...state.goals, { id: newId(), name, target, current: 0, by: null }])))]);
+  paintGoalWidget();
+}
+const askLater = (anchor, start, onPick) => openDayPicker(anchor, { cal, today, selected: start, after: today, mark: marksOf(new Map()), words: pickerWords(t("chooseDay")), onPick });
+
+// ================= Habits =================
+// Weeks inside the sections follow the language of the planner, whichever calendar is on show.
+const dayLetter = (key) => calendar("gregorian", persian()).letter(weekday(key));
+const lastWeek = () => Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
+function streak(habit) {
+  let day = habit.days[today] ? today : addDays(today, -1);
+  let count = 0;
+  while (habit.days[day]) { count += 1; day = addDays(day, -1); }
+  return count;
+}
+function paintHabits() {
+  const view = $("view-habits");
+  if (!view.childElementCount) {
+    const name = h("input", { class: "input", name: "name", type: "text", dir: "auto", autocomplete: "off", placeholder: t("newHabit"), "aria-label": t("newHabit") });
+    view.append(viewHead([t("habits")]), h("div", { class: "scroll" }, h("ul", { id: "habit-list" })), h("form", { class: "small-form", id: "add-habit", onsubmit: act((event) => {
+      event.preventDefault();
+      if (!name.value.trim()) return name.focus();
+      set("habits", [...state.habits, { id: newId(), name: name.value.trim(), days: {} }]);
+      event.target.reset();
+    }) }, name, h("button", { type: "submit", class: "go", "aria-label": t("addHabit"), "data-tip": t("addHabit") }, icon("plus"))));
+  }
+  flow($("habit-list"), state.habits.length ? state.habits.map((habit) => {
+    const run = streak(habit);
+    return h("li", { class: "habit", "data-id": habit.id },
+      h("div", { class: "line" }, h("strong", { dir: "auto" }, habit.name),
+        run ? h("span", { class: "streak", role: "img", "aria-label": plural("streak", run), "data-tip": plural("streak", run) }, icon("flame-on"), num(run)) : null,
+        rowMenu(habit.name, () => [renames("habits", habit), "line", { icon: "trash", label: t("remove"), danger: true, run: act(() => remove("habits", [habit])) }])),
+      h("div", { class: "week-dots" }, ...lastWeek().map((key) => h("button", {
+        type: "button", class: `d${key}${key === today ? " now-day" : ""}`, "aria-pressed": String(Boolean(habit.days[key])), "aria-label": cal.long(key),
+        onclick: () => {
+          const days = { ...habit.days };
+          if (days[key]) delete days[key]; else days[key] = 1;
+          patch("habits", habit.id, { days });
+          if (days[key]) pop($("habit-list").querySelector(`[data-id="${habit.id}"] .d${key}`));
+        },
+      }, dayLetter(key)))));
+  }) : [h("li", { class: "nothing" }, h("strong", {}, t("emptyHabits"))), h("li", {}, ideas(words_("habitIdeas").map((name) => [name, name]), (name) => set("habits", [...state.habits, { id: newId(), name, days: {} }])))]);
+  paintHabitWidget();
+}
+
+// ================= Focus =================
+let lengthThumb;
+let focusTimer;
+const focusLeft = () => { const { minutes, endsAt } = state.focus; return endsAt ? Math.max(0, endsAt - Date.now()) : minutes * MINUTE; };
+const focusClock = () => { const seconds = Math.ceil(focusLeft() / 1000); return num(`${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`); };
+const startFocus = (id = null) => set("focus", { ...state.focus, on: id, endsAt: Date.now() + state.focus.minutes * MINUTE });
+const toggleFocus = () => (state.focus.endsAt ? set("focus", { ...state.focus, on: null, endsAt: null }) : startFocus());
+function buildFocus() {
+  const ring = (cls) => s("circle", { class: cls, cx: 60, cy: 60, r: 54, pathLength: 100 });
+  const lengths = h("div", { class: "segments", id: "lengths", role: "group", "aria-label": t("focusLength") }, h("i", { class: "thumb", "aria-hidden": "true" }),
+    ...[15, 25, 50].map((minutes) => h("button", { type: "button", "data-minutes": String(minutes), "aria-label": t("minutesLong", { n: minutes }), onclick: () => set("focus", { ...state.focus, minutes }) }, t("minutes", { n: minutes }))));
+  $("view-focus").replaceChildren(viewHead([t("focus")]), h("div", { class: "focus-body" },
+    h("div", { class: "dial" }, s("svg", { viewBox: "0 0 120 120", "aria-hidden": "true" }, ring(""), ring("left-over")), h("time", { id: "focus-left", dir: "ltr", role: "timer" })),
+    h("p", { class: "focus-task", id: "focus-task", hidden: true }),
+    lengths, h("button", { type: "button", class: "button", id: "focus-go", onclick: toggleFocus }, icon("play-on"), h("span")),
+    h("div", { class: "week-chart" }, h("p", { class: "quiet", id: "focus-count" }), h("ol", { id: "focus-week", "aria-label": t("focusWeek") }))));
+  lengthThumb?.forget();
+  lengthThumb = new Thumb(lengths, { lens });
+}
+function paintFocus() {
+  const { minutes, endsAt, log, on: id } = state.focus;
+  const share = focusLeft() / (minutes * MINUTE);
+  $("focus-left").textContent = focusClock();
+  $("focus-left").parentNode.classList.toggle("running", Boolean(endsAt));
+  $("view-focus").querySelector(".left-over").setAttribute("stroke-dasharray", `${(share * 100).toFixed(2)} 200`);
+  $("focus-go").querySelector("span").textContent = t(endsAt ? "stop" : "start");
+  $("focus-go").classList.toggle("soft", Boolean(endsAt));
+  swapIcon($("focus-go"), endsAt ? "stop-on" : "play-on");
+  const task = endsAt && id ? state.tasks.find((entry) => entry.id === id) : null;
+  $("focus-task").hidden = !task;
+  if (task) $("focus-task").replaceChildren(h("span", {}, t("workingOn")), name_(task.text));
+  for (const button of $("lengths").querySelectorAll("button")) { button.disabled = Boolean(endsAt); button.setAttribute("aria-pressed", String(Number(button.dataset.minutes) === minutes)); }
+  lengthThumb.to($("lengths").querySelector('[aria-pressed="true"]'), lengthThumb.placed);
+  const count = log[today] ?? 0;
+  $("focus-count").textContent = endsAt ? t("focusOn") : count ? plural("focusCount", count) : t("focusNone");
+  const week = lastWeek();
+  const most = Math.max(3, ...week.map((key) => log[key] ?? 0));
+  $("focus-week").replaceChildren(...week.map((key) => { const n = log[key] ?? 0; const bar = h("i"); bar.style.height = `${(n / most) * 34 + 4}px`; return h("li", { class: [n && "has", key === today && "is-today"].filter(Boolean).join(" "), "aria-label": `${cal.long(key)}: ${num(n)}`, "data-tip": n ? `${cal.brief(key)}: ${num(n)}` : undefined }, bar, h("span", {}, dayLetter(key))); }));
+  paintFocusWidget();
+  // The next change of the digits, right on the second.
+  clearTimeout(focusTimer);
+  if (endsAt && !document.hidden) focusTimer = setTimeout(paintFocus, (focusLeft() % 1000) + 12);
+}
+
+// ================= Countdown =================
+let countTo = null;
+function paintCountdowns() {
+  const view = $("view-countdown");
+  if (!view.childElementCount) {
+    const name = h("input", { class: "input wide", name: "name", type: "text", dir: "auto", autocomplete: "off", placeholder: t("newCountdown"), "aria-label": t("newCountdown") });
+    const chip = h("button", { type: "button", class: "chip", id: "count-to", onclick: () => askLater(chip, countTo ?? addDays(today, 1), (date) => { countTo = date; paintCountdowns(); }) });
+    view.append(viewHead([t("countdown")]), h("div", { class: "scroll" }, h("ul", { id: "countdown-list" }), h("h3", { class: "sub" }, t("comingHolidays")), h("ul", { class: "holidays", id: "holiday-list" })), h("form", { class: "small-form", id: "add-countdown", onsubmit: act((event) => {
+      event.preventDefault();
+      if (!name.value.trim()) return name.focus();
+      const date = countTo ?? (selected > today ? selected : null);
+      if (!date) { chip.classList.add("wrong"); return chip.click(); }
+      set("countdowns", [...state.countdowns, { id: newId(), name: name.value.trim(), date }]);
+      event.target.reset();
+      countTo = null;
+      paintCountdowns();
+    }) }, name, chip, h("button", { type: "submit", class: "go", "aria-label": t("addCountdown"), "data-tip": t("addCountdown") }, icon("plus"))));
+    unfold($("add-countdown"), name);
+  }
+  const pick = countTo ?? (selected > today ? selected : null);
+  $("count-to").textContent = pick ? cal.dated(pick, today) : t("chooseDay");
+  if (pick) $("count-to").classList.remove("wrong");
+  const nowruz = nextNowruz(today);
+  // The next one first; days that have passed go to the end.
+  const list = [...state.countdowns.map((entry) => ({ ...entry, own: true })), ...(state.countdowns.some((entry) => entry.date === nowruz.key) ? [] : [{ id: "nowruz", name: t("nowruzYear", { year: nowruz.year }), date: nowruz.key }])]
+    .sort((a, b) => (a.date < today) - (b.date < today) || (a.date < today ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date)));
+  flow($("countdown-list"), list.map(({ id, name, date, own }) => {
+    const left = daysBetween(today, date);
+    const entry = { id, name, date };
+    return h("li", { class: `countdown${left < 0 ? " past" : ""}`, "data-id": id }, h("div", { class: "days-left" }, h("b", {}, num(Math.abs(left))), h("span", {}, left === 0 ? t("today") : words_(left > 0 ? "daysTo" : "daysAgo")[Math.abs(left) === 1 ? "one" : "many"])),
+      h("div", {}, h("strong", { dir: "auto" }, name), h("span", { class: "quiet" }, dayText(date))), own ? rowMenu(name, (from) => [
+        renames("countdowns", entry),
+        { icon: "calendar", label: t("changeDate"), leads: true, run: () => askLater(from, date > today ? date : addDays(today, 1), act((next) => patch("countdowns", id, { date: next }))) },
+        "line",
+        { icon: "trash", label: t("remove"), danger: true, run: act(() => remove("countdowns", [state.countdowns.find((item) => item.id === id)])) },
+      ]) : null);
+  }));
+  $("holiday-list").replaceChildren(...comingHolidays(today, 5, persian()).map((day) => h("li", {}, h("span", {}, day.name), h("span", {}, dayText(day.key)))));
+  paintAheadWidget();
+}
+
+// ================= Widgets: the four sections at a glance =================
+function widget(name, { title, picture, says, parts }) {
+  const box = $(`widget-${name}`);
+  const open = box.querySelector(".widget-open") ?? h("button", { type: "button", class: "widget-open" });
+  open.setAttribute("aria-label", `${t({ countdown: "countdown" }[name] ?? name)}. ${says}`);
+  open.setAttribute("aria-pressed", String(view === name));
+  rebuildWidget(box, open, h("header", {}, h("span", { dir: "auto" }, title), icon(picture)), ...parts);
+}
+// The button under the widget keeps the keyboard's place while the rest is redrawn.
+function rebuildWidget(box, open, ...rest) {
+  for (const node of [...box.children]) if (node !== open && !node.contains(document.activeElement)) node.remove();
+  const kept = [...box.children].find((node) => node !== open);
+  if (open.parentNode !== box) box.append(open);
+  box.append(...rest.filter((node) => node && !(kept && kept.className.split(" ")[0] === node.className?.split?.(" ")[0])));
+}
+const chartRoom = () => Math.max(90, ($("widget-habits").clientWidth || 180) - 30);
+const big = (value, unit, cls = "") => h("p", { class: `big ${cls}` }, h("span", { class: "count" }, value), unit ? h("small", {}, unit) : null);
+const percent = (share) => { const n = num(Math.round(share * 100)); return persian() ? [h("sup", {}, "٪"), n] : [n, h("sup", {}, "%")]; };
+
+function paintGoalWidget() {
+  const open = state.goals.filter((goal) => goal.current < goal.target).sort((a, b) => (a.by ?? "9").localeCompare(b.by ?? "9"));
+  const goal = open[0] ?? state.goals[0];
+  const share = goal ? Math.min(1, goal.current / goal.target) : 0;
+  const words = goal ? `${amount(goal.current)} ${t("ofTarget", { n: amount(goal.target) })}` : t("noGoal");
+  const shown = goal?.target >= 10000 ? t("ofTarget", { n: brief(goal.target) }) : words; // big numbers don't fit inside the arc
+  const old = $("widget-goals").querySelector(".value")?.getAttribute("stroke-dasharray");
+  const drawing = gauge(share);
+  widget("goals", { title: goal ? goal.name : t("goals"), picture: "goals", says: goal ? `${goal.name}, ${words}` : words, parts: [drawing, h("p", { class: "big in-gauge" }, h("span", { class: "count" }, ...(goal ? percent(share) : [icon("plus")])), h("small", {}, shown))] });
+  grow(drawing.querySelector(".value"), old);
+}
+// Charts grow from what they showed before; the first time, from nothing.
+function grow(path, old) {
+  const next = path.getAttribute("stroke-dasharray");
+  if (calm.on || document.hidden || next === old) return;
+  path.animate([{ strokeDasharray: old ?? "0 200" }, { strokeDasharray: next }], { duration: 420, easing: "ease-out" });
+}
+function paintHabitWidget() {
+  const kept = (key) => state.habits.filter((habit) => habit.days[key]).length;
+  const all = state.habits.length;
+  const now = kept(today);
+  const words = all ? `${num(now)} ${t("ofTarget", { n: all })}` : t("noHabit");
+  widget("habits", { title: t("habits"), picture: "habits", says: words, parts: [
+    all ? big(num(now), t("ofTarget", { n: all })) : big("", t("noHabit")),
+    stalks(lastWeek().map((key) => ({ n: kept(key), name: dayLetter(key), now: key === today, tip: `${cal.brief(key)}: ${num(kept(key))} ${t("ofTarget", { n: all })}` })), Math.max(1, all), persian(), chartRoom()),
+  ] });
+}
+function paintFocusWidget() {
+  const { endsAt, minutes, log } = state.focus;
+  const running = Boolean(endsAt);
+  const count = log[today] ?? 0;
+  const box = $("widget-focus");
+  const says = `${focusClock()}. ${running ? t("focusing") : count ? plural("focusCount", count) : t("focusNone")}`;
+  // While it runs only the digits and the line change, once a second.
+  if (running && box.dataset.running === "true") {
+    box.querySelector(".count").textContent = focusClock();
+    box.querySelector(".bar i").style.setProperty("--share", (1 - focusLeft() / (minutes * MINUTE)).toFixed(4));
+    return;
+  }
+  box.dataset.running = String(running);
+  const play = h("button", { type: "button", class: `widget-play${running ? " running" : ""}`, id: "focus-toggle", tip: t(running ? "stopFocus" : "startFocus"), onclick: (event) => { event.stopPropagation(); toggleFocus(); $("focus-toggle")?.focus({ preventScroll: true }); } }, icon(running ? "stop-on" : "play-on"));
+  box.querySelector(".widget-play")?.remove();
+  widget("focus", { title: running ? t("focusing") : t("focus"), picture: "focus", says, parts: [
+    big(focusClock()), play,
+    running ? h("div", { class: "bar" }, barFill(1 - focusLeft() / (minutes * MINUTE)))
+      : h("p", { class: "sessions" }, ...Array.from({ length: Math.min(5, Math.max(3, count)) }, (_, i) => h("i", { class: i < count ? "full" : "" })), h("span", {}, count ? t("focusShort", { n: count }) : "")),
+  ] });
+}
+function paintAheadWidget() {
+  const nowruz = nextNowruz(today);
+  const near = [...state.countdowns.filter((entry) => entry.date >= today), { name: t("nowruzYear", { year: nowruz.year }), date: nowruz.key }].sort((a, b) => a.date.localeCompare(b.date))[0];
+  const left = daysBetween(today, near.date);
+  const days = Array.from({ length: 28 }, (_, i) => {
+    const key = addDays(today, i);
+    const own = state.countdowns.find((entry) => entry.date === key);
+    const event = occasion(key, persian());
+    const kind = own ? "event" : event?.off && iranian() ? "holiday" : "";
+    return { kind, tip: kind ? `${own?.name ?? event.name}, ${dayWords(key)}` : undefined };
+  });
+  const words = left === 0 ? t("isToday") : words_("daysTo")[left === 1 ? "one" : "many"];
+  widget("countdown", { title: near.name, picture: "countdown", says: `${near.name}, ${left ? num(left) : ""} ${words}`, parts: [big(left ? num(left) : "", words), daysAhead(days, persian(), chartRoom())] });
+}
+
+// ================= Moving around =================
+let view = "tasks";
+const VIEWS = ["tasks", "month", "links", "goals", "habits", "focus", "countdown", "weather"];
+const SECTIONS = ["tasks", "goals", "habits", "focus", "countdown", "weather"]; // keys 1 to 6
+function showView(next, glide = true) {
+  if (!small.matches && (next === "month" || next === "links")) next = "tasks";
+  const from = VIEWS.indexOf(view);
+  const was = view;
+  const changed = next !== view;
+  const inside = $("panel").contains(document.activeElement);
+  view = next;
+  for (const button of $("rail-tabs").querySelectorAll('[role="tab"]')) {
+    const chosen = button.dataset.view === view;
+    button.setAttribute("aria-selected", String(chosen));
+    button.tabIndex = chosen ? 0 : -1;
+    swapIcon(button, `${{ month: "calendar" }[button.dataset.view] ?? button.dataset.view}${chosen ? "-on" : ""}`);
+  }
+  railThumb.to($(`rail-${view}`), glide);
+  for (const box of $("widgets").children) {
+    box.classList.toggle("opened", box.dataset.opens === view);
+    box.querySelector(".widget-open")?.setAttribute("aria-pressed", String(box.dataset.opens === view));
+  }
+  for (const node of $("panel").querySelectorAll(".view")) node.classList.toggle("shown", node.id === `view-${view}`);
+  $("panel").setAttribute("aria-label", t(view === "month" ? "calendar" : view === "links" ? "shortcuts" : view));
+  const tucked = small.matches;
+  $("panel").classList.toggle("off-stage", tucked && (view === "month" || view === "links"));
+  $("month").classList.toggle("off-stage", tucked && view !== "month");
+  for (const id of ["search", "links", "photos"]) $(id).classList.toggle("off-stage", tucked && view !== "links");
+  if (view === "tasks") padThumb.to($(`tab-${state.padTab}`), false);
+  if (view === "focus") lengthThumb?.to($("lengths").querySelector('[aria-pressed="true"]'), false);
+  if (tucked) kindThumb.to($("kinds").querySelector('[aria-pressed="true"]'), false);
+  surfaces.stale = true;
+  if (changed && glide && !calm.on) {
+    const way = VIEWS.indexOf(view) > from ? 1 : -1;
+    const shift = `translateX(${way * (root.dir === "rtl" ? -1 : 1) * 26}px)`;
+    $(`view-${view}`)?.animate([{ opacity: 0, transform: shift, filter: "blur(6px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], { duration: 440, easing: SPRING });
+  }
+  // The keyboard goes back to the widget it came from.
+  if (changed && inside && !tucked && view === "tasks") (document.querySelector(`#widget-${was} .widget-open`) ?? $("weather-now")).focus({ preventScroll: true });
+  backdrop.request();
+}
+
+// ---- the place behind the planner: a lake, a city, or an old valley ----
+const PLACE_WORDS = { lake: "placeLake", city: "placeCity", valley: "placeValley" };
+const PLACE_NAMES = Object.keys(PLACE_WORDS);
+const sceneNow = () => (PLACE_NAMES.includes(state.settings.scene) ? state.settings.scene : "lake"); // an older backup knows no places
+const after = () => ((backdrop.last?.sunAlt ?? 10) < -4 ? "night" : "day"); // the small pictures show the light of this hour
+const placeButtons = () => PLACE_NAMES.map((name) => h("button", { type: "button", class: "place", "data-place": name, "aria-pressed": String(name === sceneNow()), onclick: () => choosePlace(name), onpointerenter: () => backdrop.prepare(name), onfocus: () => backdrop.prepare(name) }, h("img", { src: `scene/small/${name}-${after()}.webp`, alt: "", width: 480, height: 300, draggable: "false" }), h("span", {}, t(PLACE_WORDS[name])), h("i", { "aria-hidden": "true" }, icon("check"))));
+const choosePlace = (name) => { if (name !== sceneNow()) setting({ scene: name }); };
+const nextPlace = () => choosePlace(PLACE_NAMES[(PLACE_NAMES.indexOf(sceneNow()) + 1) % PLACE_NAMES.length]);
+function paintPlaces() {
+  for (const button of document.querySelectorAll(".place")) {
+    button.setAttribute("aria-pressed", String(button.dataset.place === sceneNow()));
+    const image = button.querySelector("img");
+    const file = `scene/small/${button.dataset.place}-${after()}.webp`;
+    if (image.getAttribute("src") !== file) image.src = file;
+  }
+}
+// The sun's line belongs to the mountains or roofs of its place: it goes while the picture changes, and comes back where it now belongs.
+async function movePlace(name) {
+  root.dataset.scene = name;
+  rememberLook();
+  paintPlaces();
+  $("sky").classList.add("moving");
+  const moving = (movePlace.last = Symbol(name));
+  const there = await backdrop.travel(name);
+  setTimeout(() => { if (movePlace.last === moving) $("sky").classList.remove("moving"); }, 420);
+  if (!there) { setting({ scene: backdrop.scene }); toast([t("noPlaceOpened")], t("tryAgain"), () => choosePlace(name)); }
+}
+
+// ---- hide everything, and enjoy the view ----
+let stirTimer;
+let hour = "now";
+const enjoy = $("enjoy");
+const HOURS = {
+  now: () => null, dawn: (sun) => sun.sunrise - 38 * MINUTE, sunrise: (sun) => sun.sunrise + 12 * MINUTE, noon: (sun) => (sun.sunrise + sun.sunset) / 2, sunset: (sun) => sun.sunset - 8 * MINUTE, night: (sun) => sun.sunset + 300 * MINUTE,
+};
+function paintHours(glide = true) {
+  for (const button of $("hours").querySelectorAll("button")) button.setAttribute("aria-pressed", String(!backdrop.playing && button.dataset.hour === hour));
+  hourThumb.to($("hours").querySelector('[aria-pressed="true"]'), glide);
+}
+function lookAt(name) {
+  hour = name;
+  const { lat, lng } = state.settings.city;
+  backdrop.lookAt(HOURS[name](sunTimes(Date.now(), lat, lng)));
+  paintPlay();
+}
+function stir() {
+  if (!backdrop.showing) return;
+  document.body.classList.remove("asleep");
+  surfaces.of(enjoy)?.alpha.to(1, { response: 0.4 });
+  clearTimeout(stirTimer);
+  stirTimer = setTimeout(() => { if (!backdrop.showing || enjoy.matches(":has(:focus-visible), :hover")) return; surfaces.of(enjoy)?.alpha.to(0, { response: 0.7 }); document.body.classList.add("asleep"); }, 3200);
+}
+function hideAll(hide, from) {
+  if (hide === backdrop.showing) return;
+  hideToast();
+  document.body.classList.toggle("hiding", hide);
+  $("app").inert = $("sky").inert = hide;
+  enjoy.inert = !hide;
+  const box = (from ?? $("hide-all")).getBoundingClientRect();
+  const [cx, cy] = hide ? [box.x + box.width / 2, box.y + box.height / 2] : [innerWidth / 2, innerHeight];
+  const far = Math.hypot(innerWidth, innerHeight);
+  // The widgets melt away in a wave from the button, and come back the same way.
+  for (const surface of surfaces.all()) {
+    if (surface.element === enjoy || surface.element === $("lens")) continue;
+    const away = Math.hypot(surface.x + surface.w / 2 - cx, surface.y + surface.h / 2 - cy) / far;
+    const delay = away * 0.32;
+    surface.alpha.to(hide ? 0 : 1, { response: hide ? 0.34 : 0.42, damping: 1, delay });
+    for (const scale of [surface.scaleX, surface.scaleY]) scale.to(hide ? 0.92 : 1, { response: hide ? 0.4 : 0.44, damping: hide ? 1 : 0.8, delay });
+  }
+  if (backdrop.playing && !hide) backdrop.play(false);
+  const seen = backdrop.visitors?.seen ?? [];
+  if (hide) { hour = "now"; seen.length = 0; paintPlaces(); }
+  backdrop.show(hide);
+  paintPlay();
+  if (hide) { stir(); $("show-all").focus({ preventScroll: true }); } else {
+    clearTimeout(stirTimer);
+    document.body.classList.remove("asleep");
+    surfaces.of(enjoy)?.alpha.to(0, { response: 0.2 });
+    (small.matches ? $("more-tools") : $("hide-all")).focus({ preventScroll: true });
+    const guest = seen.at(-1);
+    if (guest) toast([t(guest.name === "fireworks" || guest.name === "beacons" ? "burned" : "passed", { who: words_("guests")[guest.name], time: timeText(guest.at) })], t("close"), () => {});
+  }
+}
+function paintPlay() {
+  const on = Boolean(backdrop.playing);
+  swapIcon($("play"), on ? "stop-on" : "play-on");
+  $("play").classList.toggle("running", on);
+  $("play").querySelector("span").textContent = t(on ? "stop" : "playDay");
+  paintHours();
+}
+const togglePlay = () => { hour = "now"; backdrop.play(!backdrop.playing); paintPlay(); paintNow(true); };
+
+// ================= Settings =================
+function buildSettings() {
+  const { city, script, clock24, newtab, reminders, motion, fahrenheit, lang, theme, glass } = state.settings;
+  const row = (text, control) => h("label", { class: "setting" }, h("span", {}, text), control);
+  const flag = (id, name, value) => h("input", { type: "checkbox", class: "switch", role: "switch", id, checked: value, onchange: (event) => setting({ [name]: event.target.checked }) });
+  const known = [...IRAN, ...WORLD].some((entry) => entry.name === city.name);
+  const sorted = (list) => [...list].map((entry) => [entry.name, cityName(entry.name)]).sort((a, b) => a[1].localeCompare(b[1], root.lang)).map(([value, text]) => h("option", { value }, text));
+  const cities = h("select", { id: "set-city", onchange: (event) => {
+    const { name, lat, lng } = [...IRAN, ...WORLD].find((entry) => entry.name === event.target.value) ?? state.settings.city;
+    $("city-status").textContent = "";
+    setting({ city: { name, lat, lng } });
+  } }, known ? null : h("option", { value: "" }, cityName(city.name)), h("optgroup", { label: t("iran") }, ...sorted(IRAN)), h("optgroup", { label: t("world") }, ...sorted(WORLD)));
+  cities.value = known ? city.name : "";
+  const locate = () => {
+    $("city-status").textContent = t("finding");
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => { setting({ city: { name: "My location", lat: coords.latitude, lng: coords.longitude } }); cities.value = ""; $("city-status").textContent = t("foundPlace"); },
+      () => { $("city-status").textContent = t("noPlace"); }, { timeout: 15000 });
+  };
+  const looks = h("div", { class: "segments", id: "set-theme", role: "group", "aria-label": t("theme") }, h("i", { class: "thumb", "aria-hidden": "true" }), ...[["dark", "themeDark"], ["light", "themeLight"], ["auto", "themeAuto"]].map(([value, word]) => h("button", { type: "button", "data-theme-choice": value, "aria-pressed": String(value === theme), onclick: () => setting({ theme: value }) }, t(word))));
+  const slider = h("input", { type: "range", id: "set-glass", min: "0", max: "1", step: "0.05", value: String(glass), "aria-label": t("glassAmount"), oninput: (event) => backdrop.set({ amount: Number(event.target.value) }), onchange: (event) => setting({ glass: Number(event.target.value) }) });
+  const say = (text, bad) => { $("backup-status").textContent = text; $("backup-status").classList.toggle("bad", Boolean(bad)); };
+  const ask = h("div", { class: "ask", id: "backup-ask", hidden: true });
+  // A backup replaces everything, so it asks first, and can be taken back.
+  const backupFile = h("input", { type: "file", id: "import-file", accept: ".json,application/json", hidden: true, onchange: async (event) => {
+    const [file] = event.target.files;
+    event.target.value = "";
+    if (!file) return;
+    const text = await file.text();
+    let data;
+    try { data = JSON.parse(text); } catch { /* not a backup at all */ }
+    if (data?.app !== "sky-planner") return say(t("badBackup"), true);
+    say("");
+    const before = exportAll();
+    ask.hidden = false;
+    ask.replaceChildren(h("p", {}, t("askBackup", { tasks: data.tasks?.length ?? 0, notes: data.notes?.length ?? 0 })), h("div", { class: "row" },
+      h("button", { type: "button", class: "button", id: "import-yes", onclick: async () => { ask.hidden = true; await importAll(text); say(t("backupLoaded")); closeDialog($("settings")); toast([t("backupTaken")], t("undo"), () => importAll(before)); } }, t("replace")),
+      h("button", { type: "button", class: "button soft", onclick: () => { ask.hidden = true; $("import").focus(); } }, t("cancel"))));
+    $("import-yes").focus();
+    ask.scrollIntoView({ block: "nearest" });
+  } });
+  const save = () => {
+    const url = URL.createObjectURL(new Blob([exportAll()], { type: "application/json" }));
+    h("a", { href: url, download: `sky-planner-${today}.json` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    say(t("backupSaved"));
+  };
+  dialogFrame($("settings"), "settings-title", t("settings"), t("close"),
+    h("h3", { id: "places-title" }, t("background")),
+    h("div", { class: "places", id: "set-scene", role: "group", "aria-labelledby": "places-title" }, ...placeButtons()),
+    h("h3", {}, t("look")),
+    h("div", { class: "group" },
+      row(t("language"), choice("set-lang", [["auto", t("languageAuto")], ["en", "English"], ["fa", "فارسی"]], lang, (value) => setting({ lang: value }))),
+      h("div", { class: "setting" }, h("span", {}, t("theme")), looks),
+      row(t("glassAmount"), h("span", { class: "slider" }, t("clear"), slider, t("tinted"))),
+      row(t("motion"), flag("set-motion", "motion", motion))),
+    h("h3", {}, t("dates")),
+    h("div", { class: "group" },
+      persian() ? null : row(t("shamsiNames"), choice("set-script", [["fa", t("inPersian")], ["latin", t("inLatin")]], script, (value) => setting({ script: value }))),
+      row(t("clock"), choice("set-clock", [["24", t("clock24")], ["12", t("clock12")]], clock24 ? "24" : "12", (value) => setting({ clock24: value === "24" }))),
+      row(t("temperature"), choice("set-degrees", [["c", t("celsius")], ["f", t("fahrenheit")]], fahrenheit ? "f" : "c", (value) => setting({ fahrenheit: value === "f" })))),
+    h("h3", {}, t("place")), h("p", { class: "hint" }, t("cityHint")),
+    h("div", { class: "group" }, row(t("city"), cities)),
+    h("div", { class: "row" }, h("button", { type: "button", class: "button soft", id: "use-location", onclick: locate }, icon("pin"), t("useLocation"))),
+    h("p", { class: "status", id: "city-status", role: "status" }),
+    h("h3", {}, t("behaviour")),
+    h("div", { class: "group" }, row(t("inNewTab"), flag("set-newtab", "newtab", newtab)), row(t("remind"), flag("set-reminders", "reminders", reminders))),
+    h("h3", {}, t("backup")), h("p", { class: "hint" }, t("backupHint")),
+    h("div", { class: "row" }, h("button", { type: "button", class: "button soft", id: "export", onclick: save }, icon("download"), t("saveBackup")), h("button", { type: "button", class: "button soft", id: "import", onclick: () => backupFile.click() }, icon("upload"), t("loadBackup")), backupFile),
+    ask, h("p", { class: "status", id: "backup-status", role: "status" }),
+    h("h3", {}, t("keysTitle")), h("ul", { class: "keys" }, ...words_("keyList").map(([key, does]) => h("li", {}, does, h("kbd", { dir: "ltr" }, key)))),
+    h("p", { class: "credits" }, t("credits")));
+  themeThumb?.forget();
+  themeThumb = new Thumb(looks);
+}
+let themeThumb;
+function openSettings(from) {
+  buildSettings();
+  openDialog($("settings"), from);
+  themeThumb.to($("set-theme").querySelector('[aria-pressed="true"]'), false);
+}
+
+// ================= Words that never change on their own =================
+function paintWords() {
+  root.lang = setLanguage(state.settings.lang);
+  root.dir = persian() ? "rtl" : "ltr";
+  rememberLook();
+  for (const [id, key] of Object.entries({ "rail-tasks": "tasks", "rail-month": "calendar", "rail-links": "shortcuts", "rail-goals": "goals", "rail-habits": "habits", "rail-focus": "focus", "rail-countdown": "countdown", "rail-weather": "weather", "hide-all": "hideAll", "open-settings": "settings", shuffle: "shuffle", "open-albums": "albums", "more-tools": "tools", "task-add": "addTask", "search-go": "searchGo", "task-star": "important", bead: "dragSun" })) label($(id), t(key));
+  for (const [id, key] of Object.entries({ "rail-tabs": "sections", rail: "sections", now: "timeWeather", month: "calendar", photos: "photos", kinds: "calendarKind", "pad-tabs": "tasks", "day-bar": "progress", links: "shortcuts", "dock-room": "shortcuts", widgets: "overview", sky: "dayPath", hours: "hoursName" })) $(id).setAttribute("aria-label", t(key));
+  $("tab-tasks").querySelector("span").textContent = t("tasks");
+  $("tab-notes").querySelector("span").textContent = t("notes");
+  $("kinds").querySelector('[data-kind="shamsi"]').textContent = t("shamsi");
+  $("kinds").querySelector('[data-kind="gregorian"]').textContent = t("gregorian");
+  $("go-today").textContent = t("goToday");
+  $("late-move").textContent = t("moveToday");
+  $("anytime-title").textContent = t("anytime");
+  $("clear-todos").textContent = t("clearDone");
+  $("task-text").placeholder = t("newTask");
+  $("task-text").setAttribute("aria-label", t("newTask"));
+  $("new-note").querySelector("span").textContent = t("newNote");
+  $("query").placeholder = t("search");
+  $("query").setAttribute("aria-label", t("search"));
+  $("covered").textContent = t("photosHidden");
+  $("photo-invite").querySelector("p").textContent = t("noPhotos");
+  $("photo-invite").querySelector("button").textContent = t("addPhotos");
+  $("show-all").textContent = t("showAll");
+  $("places").setAttribute("aria-label", t("background"));
+  $("places").replaceChildren(...placeButtons());
+  for (const button of $("places").children) label(button, t(PLACE_WORDS[button.dataset.place]));
+  $("hours").replaceChildren($("hours").querySelector(".thumb"), ...Object.keys(HOURS).map((name) => h("button", { type: "button", "data-hour": name, "aria-pressed": "false", onclick: () => lookAt(name) }, t(`hour${name[0].toUpperCase()}${name.slice(1)}`))));
+  for (const id of ["view-goals", "view-habits", "view-countdown"]) $(id).replaceChildren();
+  for (const box of $("widgets").children) { box.replaceChildren(); delete box.dataset.running; }
+  weatherStamp = "";
+  arc.seen = "";
+  buildFocus();
+  buildAlbums();
+  paintPlay();
+}
+
+function paintAll(glide = false) {
+  paintCalendar();
+  paintTasks();
+  paintPad(glide);
+  paintNotes();
+  paintPhotos();
+  paintLinks();
+  paintGoals();
+  paintHabits();
+  paintFocus();
+  paintCountdowns();
+  paintWeather();
+  showView(view, glide);
+  paintNow(true);
+}
+
+// The weather sits on its own beside the buttons, and inside the first card when the window is small.
+function setStage() {
+  const tucked = small.matches;
+  const chip = $("weather-now");
+  if (tucked) $("now").insertBefore(chip, $("more-tools")); else $("corner").prepend(chip);
+  $("now").classList.toggle("glass", tucked);
+  $("rail").classList.toggle("glass", tucked);
+  chip.classList.toggle("glass", !tucked);
+  chip.style.cssText = $("now").style.cssText = "";
+  if (!tucked && (view === "month" || view === "links")) view = "tasks";
+  surfaces.scan();
+  arrange();
+}
+
+let settingsWere = {};
+function applySettings() {
+  const now = state.settings;
+  const were = settingsWere;
+  settingsWere = now;
+  const worded = were.lang !== now.lang;
+  if (worded) setLanguage(now.lang);
+  setCalendars();
+  if (worded) paintWords();
+  backdrop.set({ city: now.city, theme: now.theme, motion: now.motion && !less.matches, amount: now.glass });
+  if (!were.city) return;
+  if (root.dataset.scene !== sceneNow()) movePlace(sceneNow());
+  if (worded) arrange();
+  paintAll(false);
+  if ($("settings").open) {
+    if (worded) { buildSettings(); themeThumb.to($("set-theme").querySelector('[aria-pressed="true"]'), false); }
+    else if (were.theme !== now.theme) { for (const button of $("set-theme").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.themeChoice === now.theme)); themeThumb.to($("set-theme").querySelector('[aria-pressed="true"]')); }
+  }
+  checkWeather();
+  planSlide();
+}
+
+// ================= Wiring =================
+on(["settings"], applySettings);
+on(["tasks"], () => { paintTasks(); paintCalendar(); paintArc(); });
+on(["todos", "hideDone"], () => paintTasks());
+on(["notes"], paintNotes);
+on(["padTab"], () => paintPad());
+on(["albums", "photosHidden"], paintPhotos);
+on(["albums"], paintAlbums);
+on(["links"], paintLinks);
+on(["goals"], paintGoals);
+on(["habits"], paintHabits);
+on(["countdowns"], () => { paintCountdowns(); paintCalendar(); });
+on(["focus"], paintFocus);
+on(["weather"], () => paintWeather());
+
+for (const button of $("kinds").querySelectorAll("button")) button.addEventListener("click", () => { if (button.dataset.kind !== cal.kind) setting({ calendar: button.dataset.kind }); });
+$("month-back").addEventListener("click", () => turnMonth(-1));
+$("month-next").addEventListener("click", () => turnMonth(1));
+$("go-today").addEventListener("click", () => select(today));
+let wheeled = 0;
+$("days").addEventListener("wheel", (event) => {
+  event.preventDefault();
+  const now = performance.now();
+  if (Math.abs(event.deltaY) + Math.abs(event.deltaX) < 12 || now - wheeled < 320) return;
+  wheeled = now;
+  turnMonth(Math.sign(event.deltaY || event.deltaX));
+}, { passive: false });
+
+const dayUnder = (event) => event.target.closest("[data-key]");
+$("days").addEventListener("click", (event) => { const day = dayUnder(event); if (!day) return; select(day.dataset.key); if (view !== "month") { showView("tasks"); if (state.padTab !== "tasks") set("padTab", "tasks"); } });
+$("days").addEventListener("keydown", (event) => {
+  const day = dayUnder(event);
+  const side = cal.dir === "rtl" ? -1 : 1;
+  const by = { ArrowRight: side, ArrowLeft: -side, ArrowDown: 7, ArrowUp: -7 }[event.key];
+  if (!day || !by) return;
+  event.preventDefault();
+  select(addDays(day.dataset.key, by));
+  $("days").querySelector('[aria-pressed="true"]')?.focus();
+});
+$("days").addEventListener("dragover", (event) => {
+  const day = dayUnder(event);
+  if (!day || !event.dataTransfer.types.includes("text/task")) return;
+  event.preventDefault();
+  $("days").querySelector(".drop")?.classList.remove("drop");
+  day.classList.add("drop");
+});
+$("days").addEventListener("dragleave", (event) => dayUnder(event)?.classList.remove("drop"));
+$("days").addEventListener("drop", (event) => {
+  const day = dayUnder(event);
+  if (!day) return;
+  event.preventDefault();
+  const [list, id] = event.dataTransfer.getData("text/task").split(":");
+  const date = day.dataset.key;
+  if (list === "todos") { const todo = state.todos.find((entry) => entry.id === id); if (todo) planTodo(todo, { date }); } else patch("tasks", id, { date });
+});
+
+const addBar = $("add-task");
+$("task-text").addEventListener("input", paintAdd);
+addBar.addEventListener("focusin", () => openAdd(true));
+addBar.addEventListener("focusout", () => setTimeout(() => { if (!addBar.contains(document.activeElement) && !$("task-text").value && !document.querySelector(".menu")) { openAdd(false); draft = blank(); paintAdd(); } }));
+$("task-goes").addEventListener("click", chooseGoes);
+$("task-time").addEventListener("click", (event) => openTimeWheel(event.currentTarget, { time: reading().time, suggest: nextHour(), clock24: state.settings.clock24, words: wheelWords(), onPick: (time) => { Object.assign(draft, { time, anytime: false }); paintAdd(); $("task-text").focus(); } }));
+$("task-star").addEventListener("click", () => { draft.star = !reading().star; paintAdd(); pop($("task-star")); $("task-text").focus(); });
+addBar.addEventListener("submit", act((event) => {
+  event.preventDefault();
+  const { text, date, time, star, anytime } = reading();
+  if (!text) return $("task-text").focus();
+  $("task-text").value = "";
+  draft = blank();
+  pop($("task-add"));
+  if (anytime) {
+    set("todos", [...state.todos, { id: newId(), text, done: false }]);
+    return $("anytime").scrollIntoView({ block: "nearest", behavior: calm.on ? "auto" : "smooth" });
+  }
+  const task = { id: newId(), text, date: date ?? selected, time, star, done: false };
+  set("tasks", [...state.tasks, task]);
+  $("tasks").querySelector(`[data-id="${task.id}"]`)?.scrollIntoView({ block: "nearest" });
+  if (task.date !== selected) { const day = dayWords(task.date); toast([t("addedFor", { day: persian() ? day : day.replace(/^(Today|Tomorrow|Yesterday)$/, (word) => word.toLowerCase()) })], t("show"), () => select(task.date)); }
+}));
+$("late-show").addEventListener("click", act(() => { lateOpen = !lateOpen; paintTasks(); }));
+$("late-move").addEventListener("click", act(moveLate));
+$("hide-done").addEventListener("click", act(() => set("hideDone", !state.hideDone)));
+$("clear-todos").addEventListener("click", act(() => remove("todos", state.todos.filter((todo) => todo.done))));
+
+function tabKeys(box, tabs, choose) {
+  box.addEventListener("keydown", (event) => {
+    const list = tabs();
+    const at = list.indexOf(document.activeElement);
+    const side = root.dir === "rtl" ? -1 : 1;
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, ArrowRight: at + side, ArrowLeft: at - side, Home: 0, End: list.length - 1 }[event.key];
+    if (at < 0 || to === undefined) return;
+    event.preventDefault();
+    const next = list[(to + list.length) % list.length];
+    choose(next);
+    next.focus();
+  });
+}
+for (const tab of ["tasks", "notes"]) $(`tab-${tab}`).addEventListener("click", () => set("padTab", tab));
+tabKeys($("pad-tabs"), () => [$("tab-tasks"), $("tab-notes")], (tab) => set("padTab", tab.dataset.tab));
+$("rail-tabs").addEventListener("click", (event) => { const tab = event.target.closest("[data-view]"); if (tab) showView(tab.dataset.view); });
+tabKeys($("rail-tabs"), () => [...$("rail-tabs").querySelectorAll('[role="tab"]')], (tab) => showView(tab.dataset.view));
+$("widgets").addEventListener("click", (event) => { const box = event.target.closest("[data-opens]"); if (box) showView(view === box.dataset.opens ? "tasks" : box.dataset.opens); });
+$("new-note").addEventListener("click", newNote);
+$("weather-now").addEventListener("click", () => { if (weather.failed && !state.weather) checkWeather(true); showView(view === "weather" && !small.matches ? "tasks" : "weather"); });
+
+$("shuffle").addEventListener("click", () => nextPhoto());
+$("hide-photos").addEventListener("click", () => set("photosHidden", !state.photosHidden));
+const openAlbums = (event) => { buildAlbums(); openDialog($("albums"), event.currentTarget); };
+$("open-albums").addEventListener("click", openAlbums);
+$("photo-invite").querySelector("button").addEventListener("click", openAlbums);
+
+$("search").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = $("query").value.trim();
+  if (!text) return $("query").focus();
+  const href = /[\s?]/.test(text) && !/^https?:/i.test(text) ? null : readLink(text);
+  if (href) { if (isFloating) chrome.tabs.create({ url: href }); else location.href = href; } else chrome.search.query({ text, disposition: isFloating ? "NEW_TAB" : "CURRENT_TAB" });
+});
+
+$("play").addEventListener("click", togglePlay);
+$("hide-all").addEventListener("click", () => hideAll(true));
+$("show-all").addEventListener("click", () => hideAll(false));
+$("open-settings").addEventListener("click", (event) => openSettings(event.currentTarget));
+const openPage = () => chrome.tabs.create({ url: "planner.html?page" });
+$("more-tools").addEventListener("click", (event) => {
+  const from = event.currentTarget;
+  openMenu(from, [
+    isFloating && { icon: "expand", label: t("openPage"), run: openPage },
+    { icon: "mountains", label: t("hideAll"), run: () => hideAll(true, from) },
+    { icon: "background", label: t("background"), leads: true, run: () => openSettings(from) },
+    { icon: "settings", label: t("settings"), leads: true, run: () => openSettings(from) },
+  ], t("tools"));
+});
+addEventListener("pointermove", stir, { passive: true });
+addEventListener("keydown", (event) => {
+  if (backdrop.showing) { if (event.key === "Escape") hideAll(false); else { stir(); if (event.code === "KeyB" && !event.metaKey && !event.ctrlKey && !event.altKey) nextPlace(); } return; }
+  if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || document.querySelector("dialog[open], .menu") || event.target.closest?.("input, textarea, select")) return;
+  if (event.key === "Escape" && view !== "tasks") return showView("tasks");
+  const digit = SECTIONS[Number(toLatinDigits(event.key)) - 1];
+  const run = digit ? () => showView(digit) : { Slash: () => { if (small.matches) showView("links"); $("query").focus(); }, KeyT: () => { showView("tasks"); set("padTab", "tasks"); $("task-text").focus(); }, KeyN: newNote, KeyH: () => hideAll(true), KeyB: nextPlace }[event.code];
+  if (run) { event.preventDefault(); run(); }
+});
+small.addEventListener("change", () => { setStage(); paintAll(false); });
+less.addEventListener("change", () => { backdrop.set({ motion: state.settings.motion && !less.matches }); });
+let roomWas = 0;
+addEventListener("resize", () => { if (!small.matches) return; const room = linkRoom(); if (room !== roomWas) { roomWas = room; paintLinks(); } });
+let chartWas = 0;
+new ResizeObserver(() => { arrange(); if (small.matches || chartWas === chartRoom()) return; chartWas = chartRoom(); paintHabitWidget(); paintAheadWidget(); }).observe($("panel"));
+
+// ================= Start =================
+enjoy.inert = true;
+root.dataset.scene = sceneNow();
+backdrop.begin(sceneNow());
+applySettings();
+setStage();
+paintAll(false);
+surfaces.of(enjoy).alpha.set(0);
+surfaces.of($("lens")).alpha.set(0);
+document.body.classList.remove("loading");
+if (isNewTab || location.search === "?page") root.classList.add("whole");
+backdrop.start().then(() => { surfaces.of(enjoy)?.alpha.set(backdrop.showing ? 1 : 0); });
+// Once, for someone who already had the planner: there are more places now.
+try {
+  const known = state.tasks.length || state.links.length || state.notes.length || state.goals.length;
+  if (known && !localStorage.getItem("sky:places") && !small.matches) setTimeout(() => { if (!document.querySelector("dialog[open], .menu, #toast:popover-open") && !backdrop.showing) toast([t("newPlaces")], t("choose"), () => openSettings($("open-settings"))); }, 2600);
+  localStorage.setItem("sky:places", "3");
+} catch { /* storage is off: say nothing */ }
+checkWeather();
+photos.refreshGoogleAlbums();
+setTimeout(photos.emptyTrash, 20000);
+
+let minuteWas = Math.floor(Date.now() / MINUTE);
+const keepWeather = () => { if (document.hidden) return; checkWeather(); paintWeather(); if (state.focus.endsAt) paintFocus(); };
+setInterval(keepWeather, MINUTE);
+document.addEventListener("visibilitychange", keepWeather);
+setInterval(() => {
+  if (document.hidden) return;
+  const day = keyOf(new Date());
+  if (day !== today) {
+    const wasToday = selected === today;
+    today = day;
+    if (wasToday) selected = day;
+    setCalendars();
+    paintAll(false);
+  }
+  const minute = Math.floor(Date.now() / MINUTE);
+  if (minute === minuteWas) return;
+  minuteWas = minute;
+  if (!backdrop.elsewhere) paintNow();
+  // A task's time has just come: show which one is next now.
+  if (state.tasks.some((task) => task.date === today && task.time && !task.done && Math.floor(instant(today, task.time) / MINUTE) === minute - 1) && !document.activeElement?.closest("#pad-tasks") && !document.querySelector(".menu")) paintTasks();
+}, 1000);
+
+// For tests only: nothing here is reachable from web pages.
+if (localStorage.getItem("sky:gl")) globalThis.skyPlanner = { backdrop, surfaces, showView, hideAll, arc, dock };

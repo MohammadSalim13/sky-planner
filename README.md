@@ -2,18 +2,33 @@
 
 A planner for every new Chrome tab, on a landscape that follows your real sunrise, sunset and moon.
 
-![Sky Planner in the old world and the city](docs/preview.jpg)
+**[See it and try it in your browser](https://mohammadsalim13.github.io/sky-planner/)**, before you install anything.
+
+[![Sky Planner in the late afternoon: the sun low over a mountain lake, with the day's tasks along its path](site/pictures/day.webp)](https://mohammadsalim13.github.io/sky-planner/)
 
 ## What it does
 
+- Draws the day as the sun's own path, from the real sunrise to the real sunset in your city, with your tasks along it
 - Shamsi and Gregorian calendars, in English and Persian
 - Tasks, notes, goals, habits, a focus timer and countdowns
 - Weather, your own shortcuts, and photos from your computer or a shared Google Photos album
-- Three backgrounds: a lake, a city and an old world
+- Three backgrounds: a lake, a city and an old valley
+
+## Pictures
+
+All taken from version 3.2.0.
+
+| The city at night | The valley before sunrise |
+| --- | --- |
+| ![A city on a river at night with lit windows and fireworks above it, the planner hidden](site/pictures/night.webp) | ![A wolf howling on a rock before sunrise, with a lit fortress across the valley](site/pictures/wolf.webp) |
+
+| In Persian, with the Shamsi calendar | The small window on any website |
+| --- | --- |
+| ![The planner in Persian, laid out from right to left, at sunrise over the valley](site/pictures/persian.webp) | <img src="site/pictures/small.webp" width="260" alt="The small planner: the time and weather at the top, today's tasks and a row of sections"> |
 
 ## Install
 
-Sky Planner is not in the Chrome Web Store, so you load it from a folder. You need Chrome 123 or newer on a computer.
+Sky Planner is not in the Chrome Web Store, so you load it from a folder. You need Chrome 123 or newer on a computer. The [introduction page](https://mohammadsalim13.github.io/sky-planner/#install) shows the same steps with a picture.
 
 1. On this page, click **Code**, then **Download ZIP**, and unzip it.
 2. Open the unzipped folder and move the `sky-planner` folder inside it somewhere permanent, such as Documents. Chrome runs the extension from there, so don't delete or move it later.
@@ -40,6 +55,7 @@ Don't click **Remove** to update it. That deletes your tasks, notes and photos.
 - **Small window on any website:** click the toolbar icon. Click it again to close.
 - **Add a task:** type it with its day and time, such as `Call Sara tomorrow 17:00` or `فردا ساعت ۵ عصر دندانپزشک`, and press Enter.
 - **Add photos:** click **Add photos**, then choose pictures from your computer or paste the link of a shared Google Photos album.
+- **Hide the day line:** open Settings, go to Look and turn off **Day line with sunrise and sunset**. It is on by default.
 
 | Key | What it does |
 | --- | --- |

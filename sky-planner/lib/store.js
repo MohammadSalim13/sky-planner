@@ -17,6 +17,7 @@ const DEFAULTS = {
     scene: "lake",
     theme: "dark",
     glass: 0.5,
+    dayLine: true,
   }),
   tasks: () => [],
   goals: () => [],

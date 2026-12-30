@@ -177,8 +177,9 @@ function arrange() {
   backdrop.frameFor({ lean: rtl ? 1 : -1, crest: bar.bottom + 76, top: true });
   paintArc();
 }
+const lineShown = () => state.settings.dayLine !== false; // a backup from before this setting says nothing about it
 function paintArc(now = backdrop.now()) {
-  if (small.matches) return;
+  if (small.matches || !lineShown()) return;
   const { lat, lng } = state.settings.city;
   const [bar, side] = [$("top").getBoundingClientRect(), $("panel").getBoundingClientRect()];
   if (!side.width) return;
@@ -1461,7 +1462,8 @@ function buildSettings() {
       row(t("language"), choice("set-lang", [["auto", t("languageAuto")], ["en", "English"], ["fa", "فارسی"]], lang, (value) => setting({ lang: value }))),
       h("div", { class: "setting" }, h("span", {}, t("theme")), looks),
       row(t("glassAmount"), h("span", { class: "slider" }, t("clear"), slider, t("tinted"))),
-      row(t("motion"), flag("set-motion", "motion", motion))),
+      row(t("motion"), flag("set-motion", "motion", motion)),
+      small.matches ? null : row(t("dayLine"), flag("set-day-line", "dayLine", lineShown()))),
     h("h3", {}, t("dates")),
     h("div", { class: "group" },
       persian() ? null : row(t("shamsiNames"), choice("set-script", [["fa", t("inPersian")], ["latin", t("inLatin")]], script, (value) => setting({ script: value }))),
@@ -1565,6 +1567,7 @@ function applySettings() {
   setCalendars();
   if (worded) paintWords();
   backdrop.set({ city: now.city, theme: now.theme, motion: now.motion && !less.matches, amount: now.glass });
+  $("sky").hidden = !lineShown();
   if (!were.city) return;
   if (root.dataset.scene !== sceneNow()) movePlace(sceneNow());
   if (worded) arrange();

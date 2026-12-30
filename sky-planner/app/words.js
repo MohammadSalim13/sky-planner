@@ -47,16 +47,27 @@ const EN = {
 
   // goals
   newGoal: "New goal", howMany: "Target", rename: "Rename", changeTarget: "Change the target", changeDate: "Change the date", name: "Name", goalTarget: "How many to reach", addGoal: "Add goal", reached: "Reached", dueToday: "Due today", daysLeft: { one: "1 day left", many: "{n} days left" }, daysOver: { one: "1 day over", many: "{n} days over" },
-  ofTarget: "of {n}", takeAway: "Take away {n}", addSome: "Add {n}", goalProgress: "Progress on {name}", emptyGoals: "Set a goal you can count.", finishBy: "Finish by {day}", noFinish: "No end date", goalIdeas: [["Read 12 books", "Read books", 12], ["Learn 500 words", "Learn new words", 500]],
+  ofTarget: "of {n}", takeAway: "Take away {n}", addSome: "Add {n}", goalProgress: "Progress on {name}", emptyGoals: "Set a goal, and see how far you have come.", finishBy: "Finish by {day}", noFinish: "No end date", goalIdeas: [["Launch my website", "Launch my website", null], ["Read 12 books", "Read books", 12], ["Learn 500 words", "Learn new words", 500]],
   noGoal: "Set a goal", paceDay: "{left} to go, about {n} a day", paceOneDay: "{left} to go, about 1 a day", paceEvery: "{left} to go, one every {n} days",
+
+  // the planner: goals, the board and the time record
+  planner: "Planner", board: "Board", timeTab: "Time", allTasks: "All tasks", noGoalTasks: "Without a goal", goalBoard: "Open in the planner", goalWord: "Goal", noGoalYet: "No goal", colour: "Colour",
+  status: "Status", backlog: "Backlog", toDo: "To do", inProgress: "In progress", doneWord: "Done", openTasks: { one: "1 open task", many: "{n} open tasks" }, inBacklog: { one: "1 task in the backlog", many: "{n} tasks in the backlog" }, cleared: { one: "Cleared 1 finished task", many: "Cleared {n} finished tasks" },
+  addTo: "Add a task to {name}", emptyBacklog: "Ideas and things for later", emptyTodo: "What you want to do next", emptyDoing: "Drag a task here when you start it", emptyFinished: "Finished tasks come here", goalHint: "A goal moves forward as its tasks get done.",
+  byNumber: "Count a number instead", byTasks: "Measure it by its tasks", ofTasks: "{n} of {all} tasks done", noTasksYet: "No tasks yet", firstTask: "Add its first task",
+  details: "Details", due: "Due", noDue: "No due date", timeSpent: "Time spent", noneYet: "None yet",
+  record: "Record time", recording: "Recording", stopRecord: "Stop recording", stopWord: "Stop", addTime: "Add time", changeTask: "Change the task", startedAt: "Started at {time}. Change", endedAt: "Ended at {time}. Change", notYet: "That time is still ahead",
+  last7: "Last 7 days", byGoal: "By goal", byTask: "By task", others: "Others", emptyTime: "No time recorded yet", emptyTimeHint: "Press the record button on a task, or start a focus session. The time is written down here.",
 
   // habits
   newHabit: "New habit", addHabit: "Add habit", streak: { one: "1 day in a row", many: "{n} days in a row" }, emptyHabits: "Small things to do every day.", habitIdeas: ["Drink water", "Walk 20 minutes", "Read before bed"],
   noHabit: "Add a habit",
 
   // focus
-  start: "Start", workingOn: "Working on", minutesLong: "{n} minutes", focusLength: "Length", focusOn: "Stay with one thing.", focusCount: { one: "1 session today", many: "{n} sessions today" }, focusNone: "No sessions yet today", focusShort: "{n} today", focusing: "Focusing", focusWeek: "Sessions in the last 7 days", startFocus: "Start focus", stopFocus: "Stop focus",
-  focusDone: "Focus finished", focusDoneText: "{n} minutes done. Take a short break.", dueNow: "Planned for {time}",
+  start: "Start", pause: "Pause", goOn: "Resume", paused: "Paused", startOver: "Start over", skipOn: "Skip to the next one", shortBreak: "Short break", longBreak: "Long break", focusPhase: "Focus or break", roundOf: "Session {n} of {all}",
+  chooseTask: "Choose a task", noTask: "No task", focusOnTask: "Working on {name}. Change", focusCount: { one: "1 session today", many: "{n} sessions today" }, focusNone: "No sessions yet today", focusShort: "{n} today", focusing: "Focusing", focusWeek: "Sessions in the last 7 days", startFocus: "Start focus",
+  timerOptions: "Timer settings", minuteUnit: "min", sessionUnit: "sessions", longAfter: "Long break after", autoRest: "Start breaks by themselves", autoWork: "Start the next session by itself", bell: "Bell",
+  focusDone: "Focus finished", minutesDone: "{n} minutes done.", setDone: "{n} minutes done, and this set is complete.", restStarted: "Your {rest}-minute break has started.", takeRest: "Take a break of {rest} minutes.", startRest: "Start the break", restDone: "The break is over", workStarted: "The next session has started.", workReady: "Ready for the next session?", startWork: "Start", dueNow: "Planned for {time}",
 
   // countdown
   newCountdown: "New countdown", addCountdown: "Add countdown", daysTo: { one: "day to go", many: "days to go" }, daysAgo: { one: "day ago", many: "days ago" }, isToday: "It's today",
@@ -74,7 +85,7 @@ const EN = {
   place: "Place", city: "City", cityHint: "Sets sunrise, sunset, the moon and the weather.", useLocation: "Use my location", finding: "Finding your location", foundPlace: "Using your location. Only a position rounded to about 1 km is sent, to get the weather.", noPlace: "Chrome couldn't get your location. Choose the nearest city instead.", myPlace: "My location", myArea: "my area", iran: "Iran", world: "World",
   behaviour: "Behaviour", inNewTab: "Open in every new tab", remind: "Remind me when a task is due", motion: "Motion", dayLine: "Day line with sunrise and sunset", askBackup: "Replace everything here with this backup? It holds {tasks} tasks and {notes} notes.", replace: "Replace", backupTaken: "Backup loaded", backup: "Backup", backupHint: "Saves everything except photos added from this computer.", saveBackup: "Save a backup", loadBackup: "Load a backup", backupSaved: "Backup saved to your downloads.", backupLoaded: "Backup loaded.", badBackup: "That file isn't a planner backup. Choose the sky-planner .json file.",
   credits: "Lake: photo by Peter Thomas on Unsplash. City: “Manhattan Sunset” by Giacomo Ferroni, CC BY-SA 2.0, changed. Old world: “Yala mountain” by Geza Radics and “Canazei Granite Ridges” by Benjamin Voros, both CC0, with a fortress modelled for this planner. Animals by Quaternius. Moon map by Ruslan Kabatsayev from NASA LRO data, CC BY-SA 4.0. Star positions from d3-celestial. Icons by Phosphor. Typefaces Inter and Vazirmatn.",
-  keysTitle: "Keys", keyList: [["/", "Search"], ["T", "New task"], ["N", "New note"], ["H", "Hide everything"], ["B", "Next background"], ["1 – 6", "Sections"], ["Esc", "Back"]],
+  keysTitle: "Keys", keyList: [["/", "Search"], ["T", "New task"], ["N", "New note"], ["H", "Hide everything"], ["B", "Next background"], ["P", "Planner"], ["⇧ ← →", "Move a task on the board"], ["1 – 6", "Sections"], ["Esc", "Back"]],
   hourNow: "Now", hourDawn: "Dawn", hourSunrise: "Sunrise", hourNoon: "Noon", hourSunset: "Sunset", hourNight: "Night", hoursName: "Light of another hour",
   passed: "{who} passed at {time}", burned: "{who} at {time}", guests: { owl: "An owl", eagle: "An eagle", cranes: "Cranes", meteor: "A shooting star", satellite: "A satellite", fox: "A fox", stag: "A stag", horses: "Wild horses", wolf: "A wolf", plane: "A plane", ferry: "A ferry", gulls: "Seagulls", fireworks: "Fireworks", crows: "Crows", riders: "Riders with torches", beacons: "Signal fires on the mountains" },
   background: "Background", placeLake: "Lake", placeCity: "City", placeValley: "Old world", newPlaces: "New backgrounds: a city and an old world", choose: "Choose", noPlaceOpened: "That background could not be opened", tryAgain: "Try again",
@@ -119,14 +130,24 @@ const FA = {
   emptyAlbum: "با این لینک عکسی پیدا نشد. ببین اشتراک با لینک برای آلبوم روشن باشد.", noGoogle: "گوگل فوتوز در دسترس نیست. اینترنت یا VPN را بررسی کن و دوباره امتحان کن.", myPhotos: "عکس‌های من",
 
   newGoal: "هدف جدید", howMany: "تعداد", rename: "تغییر نام", changeTarget: "تغییر تعداد هدف", changeDate: "تغییر تاریخ", name: "نام", goalTarget: "تعداد هدف", addGoal: "افزودن هدف", reached: "رسیدی", dueToday: "مهلت: امروز", daysLeft: { one: "۱ روز مانده", many: "{n} روز مانده" }, daysOver: { one: "۱ روز گذشته", many: "{n} روز گذشته" },
-  ofTarget: "از {n}", takeAway: "{n} کم کن", addSome: "{n} اضافه کن", goalProgress: "پیشرفت {name}", emptyGoals: "هدفی بگذار که بشود شمرد.", finishBy: "تا {day}", noFinish: "بدون مهلت", goalIdeas: [["خواندن ۱۲ کتاب", "خواندن کتاب", 12], ["یادگیری ۵۰۰ واژه", "یادگیری واژهٔ جدید", 500]],
+  ofTarget: "از {n}", takeAway: "{n} کم کن", addSome: "{n} اضافه کن", goalProgress: "پیشرفت {name}", emptyGoals: "هدفی بگذار و ببین چقدر جلو رفته‌ای.", finishBy: "تا {day}", noFinish: "بدون مهلت", goalIdeas: [["راه انداختن سایتم", "راه انداختن سایتم", null], ["خواندن ۱۲ کتاب", "خواندن کتاب", 12], ["یادگیری ۵۰۰ واژه", "یادگیری واژهٔ جدید", 500]],
   noGoal: "هدف بگذار", paceDay: "{left} مانده، حدود {n} در روز", paceOneDay: "{left} مانده، حدود ۱ در روز", paceEvery: "{left} مانده، هر {n} روز یکی",
+
+  planner: "برنامه‌ریزی", board: "بورد", timeTab: "زمان", allTasks: "همهٔ تسک‌ها", noGoalTasks: "بدون هدف", goalBoard: "باز کردن در برنامه‌ریزی", goalWord: "هدف", noGoalYet: "بدون هدف", colour: "رنگ",
+  status: "وضعیت", backlog: "بک‌لاگ", toDo: "برای انجام", inProgress: "در حال انجام", doneWord: "انجام‌شده", openTasks: { one: "۱ تسک باز", many: "{n} تسک باز" }, inBacklog: { one: "۱ تسک در بک‌لاگ", many: "{n} تسک در بک‌لاگ" }, cleared: { one: "۱ تسک انجام‌شده پاک شد", many: "{n} تسک انجام‌شده پاک شد" },
+  addTo: "افزودن تسک به {name}", emptyBacklog: "ایده‌ها و کارهایی برای بعد", emptyTodo: "کارهایی که حالا نوبتشان است", emptyDoing: "وقتی تسکی را شروع کردی، بکشش اینجا", emptyFinished: "تسک‌های انجام‌شده می‌آیند اینجا", goalHint: "با انجام شدن تسک‌ها، هدف هم جلو می‌رود.",
+  byNumber: "شمردن با عدد", byTasks: "سنجیدن با تسک‌ها", ofTasks: "{n} از {all} تسک انجام شد", noTasksYet: "هنوز تسکی ندارد", firstTask: "اولین تسکش را اضافه کن",
+  details: "جزئیات", due: "مهلت", noDue: "بدون مهلت", timeSpent: "زمان صرف‌شده", noneYet: "هنوز هیچ",
+  record: "ثبت زمان", recording: "در حال ثبت زمان", stopRecord: "توقف ثبت زمان", stopWord: "توقف", addTime: "افزودن زمان", changeTask: "تغییر تسک", startedAt: "شروع از {time}. تغییر", endedAt: "پایان در {time}. تغییر", notYet: "این ساعت هنوز نرسیده",
+  last7: "۷ روز گذشته", byGoal: "به تفکیک هدف", byTask: "به تفکیک تسک", others: "بقیه", emptyTime: "هنوز زمانی ثبت نشده", emptyTimeHint: "روی یک تسک دکمهٔ ثبت زمان را بزن، یا تمرکز را شروع کن. زمانش همین‌جا نوشته می‌شود.",
 
   newHabit: "عادت جدید", addHabit: "افزودن عادت", streak: { one: "۱ روز پشت سر هم", many: "{n} روز پشت سر هم" }, emptyHabits: "کارهای کوچک هر روز.", habitIdeas: ["نوشیدن آب", "ورزش", "مطالعه قبل از خواب"],
   noHabit: "عادت بساز",
 
-  start: "شروع", workingOn: "روی", minutesLong: "{n} دقیقه", focusLength: "مدت", focusOn: "فقط روی یک کار بمان.", focusCount: { one: "۱ نوبت امروز", many: "{n} نوبت امروز" }, focusNone: "امروز هنوز شروع نشده", focusShort: "امروز {n} نوبت", focusing: "در حال تمرکز", focusWeek: "نوبت‌های ۷ روز گذشته", startFocus: "شروع تمرکز", stopFocus: "توقف تمرکز",
-  focusDone: "تمرکز تمام شد", focusDoneText: "{n} دقیقه انجام شد. کمی استراحت کن.", dueNow: "برنامهٔ ساعت {time}",
+  start: "شروع", pause: "مکث", goOn: "ادامه", paused: "مکث شده", startOver: "از اول", skipOn: "برو به بعدی", shortBreak: "استراحت کوتاه", longBreak: "استراحت بلند", focusPhase: "تمرکز یا استراحت", roundOf: "نوبت {n} از {all}",
+  chooseTask: "انتخاب تسک", noTask: "بدون تسک", focusOnTask: "روی {name}. تغییر", focusCount: { one: "۱ نوبت امروز", many: "{n} نوبت امروز" }, focusNone: "امروز هنوز شروع نشده", focusShort: "امروز {n} نوبت", focusing: "در حال تمرکز", focusWeek: "نوبت‌های ۷ روز گذشته", startFocus: "شروع تمرکز",
+  timerOptions: "تنظیم زمان‌سنج", minuteUnit: "دقیقه", sessionUnit: "نوبت", longAfter: "استراحت بلند بعد از", autoRest: "شروع خودکار استراحت", autoWork: "شروع خودکار نوبت بعدی", bell: "زنگ",
+  focusDone: "تمرکز تمام شد", minutesDone: "{n} دقیقه انجام شد.", setDone: "{n} دقیقه انجام شد و این دور کامل شد.", restStarted: "{rest} دقیقه استراحت شروع شد.", takeRest: "حالا {rest} دقیقه استراحت کن.", startRest: "شروع استراحت", restDone: "استراحت تمام شد", workStarted: "نوبت بعدی شروع شد.", workReady: "برای نوبت بعدی آماده‌ای؟", startWork: "شروع", dueNow: "برنامهٔ ساعت {time}",
 
   newCountdown: "روزشمار جدید", addCountdown: "افزودن روزشمار", daysTo: { one: "روز مانده", many: "روز مانده" }, daysAgo: { one: "روز پیش", many: "روز پیش" }, isToday: "همین امروز",
   nowruzYear: "نوروز {year}", comingHolidays: "تعطیلات رسمی بعدی",
@@ -141,7 +162,7 @@ const FA = {
   place: "مکان", city: "شهر", cityHint: "برای طلوع، غروب، ماه و آب‌وهوا.", useLocation: "مکان من", finding: "در حال پیدا کردن مکان", foundPlace: "از مکان تو استفاده می‌شود. فقط موقعیت با دقت حدود ۱ کیلومتر برای گرفتن آب‌وهوا فرستاده می‌شود.", noPlace: "کروم نتوانست مکان را بگیرد. نزدیک‌ترین شهر را انتخاب کن.", myPlace: "مکان من", myArea: "محل من", iran: "ایران", world: "جهان",
   behaviour: "رفتار", inNewTab: "باز شدن در هر تب جدید", remind: "یادآوری سر ساعت تسک", motion: "حرکت", dayLine: "خط روز با طلوع و غروب", askBackup: "همه‌چیز با این پشتیبان جایگزین شود؟ {tasks} تسک و {notes} یادداشت دارد.", replace: "جایگزین کن", backupTaken: "پشتیبان بازگردانده شد", backup: "پشتیبان", backupHint: "همه‌چیز را ذخیره می‌کند، جز عکس‌هایی که از کامپیوتر اضافه شده.", saveBackup: "ذخیرهٔ پشتیبان", loadBackup: "بازگردانی پشتیبان", backupSaved: "پشتیبان در دانلودها ذخیره شد.", backupLoaded: "پشتیبان بازگردانده شد.", badBackup: "این فایل پشتیبان برنامه نیست. فایل sky-planner با پسوند .json را انتخاب کن.",
   credits: "دریاچه: عکس از Peter Thomas در Unsplash. شهر: «Manhattan Sunset» از Giacomo Ferroni، CC BY-SA 2.0، با تغییر. سرزمین کهن: «Yala mountain» از Geza Radics و «Canazei Granite Ridges» از Benjamin Voros، هر دو CC0، با قلعه‌ای که برای همین برنامه ساخته شده. حیوانات از Quaternius. نقشهٔ ماه از Ruslan Kabatsayev با دادهٔ NASA LRO، CC BY-SA 4.0. جای ستاره‌ها از d3-celestial. نمادها از Phosphor. قلم‌های Inter و وزیرمتن.",
-  keysTitle: "کلیدها", keyList: [["/", "جستجو"], ["T", "تسک جدید"], ["N", "یادداشت جدید"], ["H", "پنهان کردن همه"], ["B", "پس‌زمینهٔ بعدی"], ["1 – 6", "بخش‌ها"], ["Esc", "برگشت"]],
+  keysTitle: "کلیدها", keyList: [["/", "جستجو"], ["T", "تسک جدید"], ["N", "یادداشت جدید"], ["H", "پنهان کردن همه"], ["B", "پس‌زمینهٔ بعدی"], ["P", "برنامه‌ریزی"], ["⇧ ← →", "جابه‌جایی تسک در بورد"], ["1 – 6", "بخش‌ها"], ["Esc", "برگشت"]],
   hourNow: "اکنون", hourDawn: "سپیده‌دم", hourSunrise: "طلوع", hourNoon: "ظهر", hourSunset: "غروب", hourNight: "شب", hoursName: "نور یک ساعت دیگر",
   passed: "{who} رد شد، ساعت {time}", burned: "{who}، ساعت {time}", guests: { owl: "یک جغد", eagle: "یک عقاب", cranes: "چند درنا", meteor: "یک شهاب", satellite: "یک ماهواره", fox: "یک روباه", stag: "یک گوزن", horses: "چند اسب وحشی", wolf: "یک گرگ", plane: "یک هواپیما", ferry: "یک کشتی مسافری", gulls: "چند مرغ دریایی", fireworks: "آتش‌بازی", crows: "چند کلاغ", riders: "چند سوار با مشعل", beacons: "آتش‌های خبررسان روی کوه‌ها" },
   background: "پس‌زمینه", placeLake: "دریاچه", placeCity: "شهر", placeValley: "سرزمین کهن", newPlaces: "پس‌زمینه‌های تازه: شهر و سرزمین کهن", choose: "انتخاب", noPlaceOpened: "این پس‌زمینه باز نشد", tryAgain: "دوباره امتحان کن",

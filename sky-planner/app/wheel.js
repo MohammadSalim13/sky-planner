@@ -59,7 +59,7 @@ export function openTimeWheel(anchor, { time, suggest, clock24, words, onPick })
   const pick = () => { const real = clock24 ? hour : (hour % 12) + half * 12; close(); onPick(`${String(real).padStart(2, "0")}:${String(minute).padStart(2, "0")}`); };
   const node = h("form", { class: "time-sheet", role: "dialog", onsubmit: (event) => { event.preventDefault(); pick(); } },
     h("div", { class: "wheels", dir: "ltr" }, hours.box, h("b", { "aria-hidden": "true" }, ":"), minutes.box, halves?.box),
-    h("div", { class: "row" }, h("button", { type: "submit", class: "button" }, words.set), time ? h("button", { type: "button", class: "button soft", onclick: () => { close(); onPick(null); } }, words.none) : null));
+    h("div", { class: "row" }, h("button", { type: "submit", class: "button" }, words.set), time && words.none ? h("button", { type: "button", class: "button soft", onclick: () => { close(); onPick(null); } }, words.none) : null));
   node.addEventListener("keydown", (event) => { if (event.key === "Enter" && event.target.closest(".wheel")) { event.preventDefault(); pick(); } });
   const close = floating(anchor, node, words.name);
   for (const part of [hours, minutes, halves]) part?.start();

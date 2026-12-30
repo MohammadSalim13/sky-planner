@@ -27,6 +27,7 @@ export class Backdrop {
     this.scene = "lake"; // set by begin(), then changed by travel()
     this.moving = true;
     this.showing = false; // the planner is hidden
+    this.covered = false; // a large sheet stands over the picture, and would be blurred anew with every ripple
     this.playing = null; // { now, until, speed } while a whole day is played
     this.ahead = new Spring(0, 1.1, 1); // minutes from now: the sun dragged along its line, or another hour chosen while the planner is hidden
     this.top = new Spring(1, 0.6, 1); // the shade behind the clock and search
@@ -173,7 +174,7 @@ export class Backdrop {
     const windy = place.hill && this.moving && !this.simple && !alone && (this.showing || this.actors.any) ? 1 : 0;
     if (this.wind.target !== windy) this.wind.to(windy);
     const fullEvery = this.travelling || this.actors.sky || this.fade.value < 1 ? 24 : !this.moving || this.simple || calmed ? MINUTE : night ? 180 : 1000;
-    const bandEvery = !this.moving || this.simple || calmed ? Infinity : this.actors.any ? 28 : document.hasFocus() ? 40 : 90;
+    const bandEvery = !this.moving || this.simple || calmed || this.covered ? Infinity : this.actors.any ? 28 : document.hasFocus() ? 40 : 90;
     const paint = this.full || at - this.fullAt >= fullEvery ? "full" : at - this.bandAt >= bandEvery ? "band" : null;
     if (paint) {
       if (this.moving) this.time = (this.time + Math.min(0.2, (at - this.bandAt) / 1000) * Math.max(0, this.flow.value)) % 3600;

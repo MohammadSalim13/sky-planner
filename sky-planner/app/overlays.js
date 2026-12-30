@@ -20,13 +20,21 @@ function emerge(node, from, { size, easing, duration }) {
 const sink = (node) => go(node, [{ transform: "none", opacity: 1 }, { transform: "scale(0.86)", opacity: 0, filter: "blur(6px)" }], { duration: 150, easing: OUT, fill: "forwards", leaving: true });
 
 // ---- floating pieces next to a control ----
+// Where the keyboard goes when a piece closes: back to its control, or to the same one of a row that was drawn again meanwhile.
+function goBack(anchor, home) {
+  if (anchor.isConnected) return anchor.focus({ preventScroll: true });
+  const row = anchor.closest("[data-id]")?.dataset.id;
+  const [kind] = anchor.className.split(" ");
+  if (row && kind) [...home.querySelectorAll(`[data-id="${row}"] .${kind}`)].find((other) => other.offsetWidth)?.focus({ preventScroll: true });
+}
 export function floating(anchor, node, name) {
   const rtl = document.documentElement.dir === "rtl";
   const from = anchor.getBoundingClientRect();
   node.popover = "auto";
   node.classList.add("sheet", "menu");
   if (name) node.setAttribute("aria-label", name);
-  (anchor.closest("[popover]") ?? document.body).append(node); // inside another one, so that one stays open
+  const home = anchor.closest("[popover]") ?? anchor.closest("dialog") ?? document.body; // inside another one, so that one stays open; and inside a dialog, or nothing in it could be pressed
+  home.append(node);
   node.showPopover();
   const { width, height } = node.getBoundingClientRect();
   const wide = from.width > width * 0.7; // under a long label the sheet starts where the label starts
@@ -40,14 +48,14 @@ export function floating(anchor, node, name) {
     if (!node.isConnected || node.leaving) return;
     node.leaving = true;
     anchor.setAttribute("aria-expanded", "false");
-    if (back && anchor.isConnected) anchor.focus({ preventScroll: true });
+    if (back) goBack(anchor, home);
     sink(node).finished.finally(() => node.remove());
   };
   node.addEventListener("beforetoggle", (event) => {
     if (event.newState !== "closed" || node.leaving) return;
     anchor.setAttribute("aria-expanded", "false");
     node.leaving = true;
-    if (node.contains(document.activeElement) && anchor.isConnected) anchor.focus({ preventScroll: true });
+    if (node.contains(document.activeElement)) goBack(anchor, home);
     queueMicrotask(() => node.remove());
   });
   return close;
@@ -60,7 +68,7 @@ export function openMenu(anchor, items, name) {
   node.append(...items.filter(Boolean).map((item) => (item === "line" ? h("hr") : h("button", {
     type: "button", role: "menuitem", class: [item.danger && "danger", item.turns && "turns"].filter(Boolean).join(" ") || undefined, tabindex: "-1",
     onclick: () => { close(!item.leads); item.run(); },
-  }, icon(item.icon), h("span", { dir: "auto" }, item.label), item.end ? h("small", {}, item.end) : null))));
+  }, item.mark ?? icon(item.icon), h("span", { dir: "auto" }, item.label), item.end ? h("small", {}, item.end) : null))));
   close = floating(anchor, node, name);
   const choices = [...node.querySelectorAll("button")];
   choices[0]?.focus({ preventScroll: true });

@@ -6,6 +6,9 @@ import { sunTimes, sunHeight, moonPhase, moonName } from "../lib/sun.js";
 import { IRAN, WORLD } from "../lib/cities.js";
 import * as photos from "../lib/photos.js";
 import * as weather from "../lib/weather.js";
+import { PHASES, isPaused, lengthOf, timeLeft, partGone, begin, pause, reset, goTo, workOn, skip, finish as finishPhase, stretch, minutesOf } from "../lib/pomodoro.js";
+import { keep, start as startTimes, stop as stopTimes, signed, stopwatch, total } from "../lib/times.js";
+import { TINTS, statusOf, moveTo, progressOf, byDue, finishedAt } from "../lib/plan.js";
 import { $, h, s, icon, weatherIcon, swapIcon, label, rebuild } from "./dom.js";
 import { t, num, plural, words_, setLanguage, persian, cityName } from "./words.js";
 import { calm } from "./motion.js";
@@ -16,6 +19,9 @@ import { Dock } from "./dock.js";
 import { Thumb, applyThumbs } from "./thumb.js";
 import { gauge, stalks, daysAhead } from "./charts.js";
 import { openTimeWheel } from "./wheel.js";
+import { chime } from "./chime.js";
+import { openCard, paintCard } from "./task-card.js";
+import { Board } from "./board.js";
 import { floating, openMenu, openDayPicker, monthCells, openDialog, closeDialog, dialogFrame, toast, hideToast, SPRING } from "./overlays.js";
 
 const root = document.documentElement;
@@ -369,28 +375,63 @@ function select(key) {
 function turnMonth(by) { monthShown = cal.shift(monthShown.y, monthShown.m, by); paintCalendar(by); }
 
 // ================= Tasks =================
+// Everything there is to do: the tasks of a day, and the ones without a day, which are kept apart.
+const cards = () => [...state.tasks, ...state.todos];
+const cardOf = (id) => (id ? cards().find((task) => task.id === id) : null) ?? null;
+const goalOf = (task) => (task?.goal ? state.goals.find((goal) => goal.id === task.goal) : null) ?? null;
+const listOf = (id) => (state.todos.some((task) => task.id === id) ? "todos" : "tasks");
+// Changes a task wherever it is kept. One that gets a day goes among the days' tasks, one that loses it goes to Anytime.
+// place: where in the list it goes, to put it back where it was.
+function change(id, by, place = Infinity) {
+  const list = listOf(id);
+  const old = state[list].find((task) => task.id === id);
+  if (!old) return;
+  const next = { ...old, ...by };
+  const home = next.date ? "tasks" : "todos";
+  if (home === list) return patch(list, id, by);
+  set(list, state[list].filter((task) => task.id !== id));
+  set(home, state[home].toSpliced(place, 0, home === "tasks" ? { time: null, star: false, ...next } : { ...next, date: null, time: null }));
+}
+const writeTask = () => { showView("tasks"); set("padTab", "tasks"); $("task-text").focus(); };
 const byTime = (a, b) => (a.time ?? "99").localeCompare(b.time ?? "99") || Boolean(b.star) - Boolean(a.star);
 const pickerWords = (name) => ({ name, back: t("backMonth", { name: "" }).replace(/[,،]\s*$/, ""), next: t("nextMonth", { name: "" }).replace(/[,،]\s*$/, "") });
 const wheelWords = () => ({ name: t("setTime"), hour: t("hour"), minute: t("minute"), half: t("half"), am: t("am"), pm: t("pm"), set: t("set"), none: t("noTimeNow") });
+const hourOf = (ms) => { const at = new Date(ms); return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`; };
 const nextHour = () => `${String(Math.min(23, new Date().getHours() + 1)).padStart(2, "0")}:00`;
 
 // A task you tick stays where it is for a moment, so you see it done, and then moves to the finished ones.
 const settling = new Set();
-function finish(task, list) {
+function finish(task) {
   const done = !task.done;
   if (done) {
     settling.add(task.id);
-    setTimeout(act(() => { settling.delete(task.id); paintTasks(); }), calm.on ? 0 : 850);
+    setTimeout(act(() => { settling.delete(task.id); paintTasks(); planner.paint(); }), calm.on ? 0 : 850);
+    if (state.times.on?.task === task.id) stopRecord();
   } else settling.delete(task.id);
-  patch(list, task.id, { done });
-  if (done) pop(document.querySelector(`[data-id="${task.id}"] .tick`));
+  change(task.id, moveTo(done ? "done" : statusOf({ ...task, done: false })));
+  if (done) for (const tick of document.querySelectorAll(`[data-id="${task.id}"] .tick`)) pop(tick);
+}
+// Puts a task in one of the four columns.
+function move(id, status) {
+  const task = cardOf(id);
+  if (!task || statusOf(task) === status) return;
+  settling.delete(id);
+  if (status === "done" && state.times.on?.task === id) stopRecord();
+  change(id, moveTo(status));
+}
+// New words for a task. A day or a time written into them is understood, as in a new one.
+function rewrite(id, words) {
+  const task = cardOf(id);
+  const { text, time, date, star } = read(words.replace(/\s+/g, " "), today);
+  if (!task || !text) return;
+  change(id, { text, ...(time || date ? { date: date ?? task.date ?? today, time: time ?? task.time ?? null } : {}), ...(star ? { star } : {}) });
 }
 function askTime(anchor, task) {
-  openTimeWheel(anchor, { time: task.time, suggest: task.date === today ? nextHour() : "09:00", clock24: state.settings.clock24, words: wheelWords(), onPick: act((time) => patch("tasks", task.id, { time })) });
+  openTimeWheel(anchor, { time: task.time, suggest: task.date === today ? nextHour() : "09:00", clock24: state.settings.clock24, words: wheelWords(), onPick: act((time) => change(task.id, { time })) });
 }
 const askDay = (anchor, start, onPick) => openDayPicker(anchor, { cal, today, selected: start, mark: marksOf(new Map()), words: pickerWords(t("chooseDay")), onPick });
 
-function editText(row, item, list) {
+function editText(row, item) {
   const old = row.querySelector(".text");
   const input = h("textarea", { class: "text", dir: "auto", rows: "1", "aria-label": t("taskText") });
   input.value = item.text;
@@ -400,77 +441,62 @@ function editText(row, item, list) {
     if (event.key === "Enter" || event.key === "Escape") { event.preventDefault(); event.stopPropagation(); input.blur(); }
   });
   input.addEventListener("blur", () => {
-    const { text, time, date, star } = read(input.value.replace(/\s+/g, " "), today);
-    if (cancelled || !text) return paintTasks();
-    if (list === "todos" && (time || date)) return planTodo(item, { text, date: date ?? today, time });
-    patch(list, item.id, list === "todos" ? { text } : { text, time: time ?? item.time, date: date ?? item.date, star: star || item.star });
+    if (cancelled || !input.value.trim() || input.value === item.text) return paintTasks();
+    rewrite(item.id, input.value);
   });
   old.replaceWith(input);
   input.focus();
   input.select();
 }
-function planTodo(todo, change = {}) {
-  const id = newId();
-  set("todos", state.todos.filter((entry) => entry.id !== todo.id));
-  set("tasks", [...state.tasks, { id, text: todo.text, date: today, time: null, star: false, done: false, ...change }]);
-  return id;
-}
 // A task dropped on the sun's line takes the time of that place.
-function timeTask(dragged, ms) {
-  const [list, id] = dragged.split(":");
+function timeTask(id, ms) {
   const at = new Date(ms);
-  const change = { date: keyOf(at), time: `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}` };
-  const place = state.todos.findIndex((entry) => entry.id === id);
-  const old = list === "todos" ? state.todos[place] : state.tasks.find((entry) => entry.id === id);
+  const old = cardOf(id);
   if (!old) return;
-  let back;
-  if (list === "todos") {
-    const made = planTodo(old, change);
-    back = () => { set("tasks", state.tasks.filter((entry) => entry.id !== made)); set("todos", state.todos.toSpliced(place, 0, old)); };
-  } else {
-    patch("tasks", id, change);
-    back = () => patch("tasks", id, { date: old.date, time: old.time });
-  }
-  toast([t("setFor", { time: timeText(ms) })], t("undo"), act(back));
+  const place = state[listOf(id)].indexOf(old);
+  change(id, { date: keyOf(at), time: hourOf(ms) });
+  toast([t("setFor", { time: timeText(ms) })], t("undo"), act(() => change(id, { date: old.date ?? null, time: old.time ?? null }, place)));
 }
 
-function taskRow(task, list, { next, late } = {}) {
-  const dated = list === "tasks";
-  const missed = dated && !task.done && task.time && task.date === today && instant(task.date, task.time) < Date.now();
-  const row = h("li", { class: [task.done && "done", next && "next", (missed || late) && "missed"].filter(Boolean).join(" "), "data-id": task.id, draggable: "true" });
+const isLate = (task) => Boolean(task.date) && !task.done && (task.date < today || (Boolean(task.time) && task.date === today && instant(task.date, task.time) < Date.now()));
+const dueWords = ({ date, time }) => dayWords(date) + (time ? comma() + timeText(instant(date, time)) : "");
+// With `days` the row says its day in place of its hour, for lists that go over many days.
+function taskRow(task, { next, late, days } = {}) {
+  const dated = Boolean(task.date);
+  const recorded = state.times.on?.task === task.id;
+  const row = h("li", { class: [task.done && "done", next && "next", (isLate(task) || late) && "missed"].filter(Boolean).join(" "), "data-id": task.id, draggable: "true" });
   const menu = (event) => {
     const dots = event.currentTarget;
-    openMenu(dots, dated ? [
-      { icon: "clock", label: t(task.time ? "changeTime" : "setTime"), leads: true, run: () => askTime(dots, task) },
-      task.time && { icon: "x", label: t("noTime"), run: act(() => patch("tasks", task.id, { time: null })) },
-      { icon: "star", label: t(task.star ? "notImportant" : "important"), run: act(() => patch("tasks", task.id, { star: !task.star })) },
+    openMenu(dots, [
+      { icon: "adjust", label: t("details"), leads: true, run: () => openTask(task, dots) },
+      dated && { icon: "clock", label: t(task.time ? "changeTime" : "setTime"), leads: true, run: () => askTime(dots, task) },
+      task.time && { icon: "x", label: t("noTime"), run: act(() => change(task.id, { time: null })) },
+      { icon: "star", label: t(task.star ? "notImportant" : "important"), run: act(() => change(task.id, { star: !task.star })) },
+      !task.done && { icon: recorded ? "stop" : "record", label: t(recorded ? "stopRecord" : "record"), run: act(() => record(task.id)) },
       "line",
-      { icon: "next-day", turns: true, label: t(task.date < today ? "moveToday" : "nextDay"), run: act(() => patch("tasks", task.id, { date: task.date < today ? today : addDays(task.date, 1) })) },
-      { icon: "calendar", label: t("otherDay"), leads: true, run: () => askDay(dots, task.date, act((date) => patch("tasks", task.id, { date }))) },
-      { icon: "tray", label: t("toAnytime"), run: act(() => { set("todos", [...state.todos, { id: newId(), text: task.text, done: task.done }]); set("tasks", state.tasks.filter((entry) => entry.id !== task.id)); }) },
+      { icon: "next-day", turns: true, label: t(!dated ? "planToday" : task.date < today ? "moveToday" : "nextDay"), run: act(() => change(task.id, { date: !dated || task.date < today ? today : addDays(task.date, 1) })) },
+      { icon: "calendar", label: t("otherDay"), leads: true, run: () => askDay(dots, task.date ?? selected, act((date) => change(task.id, { date }))) },
+      dated && { icon: "tray", label: t("toAnytime"), run: act(() => change(task.id, { date: null })) },
       "line",
-      { icon: "trash", label: t("remove"), danger: true, run: act(() => remove("tasks", [task])) },
-    ] : [
-      { icon: "next-day", turns: true, label: t("planToday"), run: act(() => planTodo(task)) },
-      { icon: "calendar", label: t("otherDay"), leads: true, run: () => askDay(dots, selected, act((date) => planTodo(task, { date }))) },
-      "line",
-      { icon: "trash", label: t("remove"), danger: true, run: act(() => remove("todos", [task])) },
+      { icon: "trash", label: t("remove"), danger: true, run: act(() => remove(listOf(task.id), [task])) },
     ], t("more", { name: task.text }));
   };
   const words = h("span", { dir: "auto" }, task.text);
-  const text = h("button", { type: "button", class: "text", onclick: () => editText(row, task, list) }, words);
+  const text = h("button", { type: "button", class: "text", onclick: () => editText(row, task) }, words);
   // Only a task too long for its row says the rest when you point at it.
   text.addEventListener("pointerenter", () => { if (words.scrollHeight > words.clientHeight + 3) text.dataset.tip = task.text; });
   const time = task.time && timeText(instant(task.date, task.time));
   row.append(
-    h("button", { type: "button", class: "tick", "aria-pressed": String(task.done), "aria-label": t("markDone", { name: task.text }), onclick: act(() => finish(task, list)) }, icon("check")),
+    h("button", { type: "button", class: "tick", "data-status": statusOf(task), "aria-pressed": String(task.done), "aria-label": t("markDone", { name: task.text }), onclick: act(() => finish(task)) }, icon("check")),
     text,
+    ...(goalOf(task) && !days ? [h("i", { class: "tint", "data-tint": goalOf(task).tint, "data-tip": goalOf(task).name })] : []),
+    ...(recorded ? [h("i", { class: "live", role: "img", "aria-label": t("recording") })] : []),
     ...(task.star ? [h("span", { class: "star", role: "img", "aria-label": t("importantTask") }, icon("star-on"))] : []),
-    ...(late ? [h("span", { class: "time" }, h("bdi", { lang: cal.lang }, dayName(task.date) ?? cal.short(task.date)))]
+    ...(late || (days && dated) ? [h("span", { class: "time" }, h("bdi", { lang: cal.lang }, dayName(task.date) ?? cal.short(task.date)))]
       : time ? [h("button", { type: "button", class: "time", "aria-label": `${time}. ${t("changeTime")}`, "aria-haspopup": "dialog", "aria-expanded": "false", onclick: (event) => askTime(event.currentTarget, task) }, time)] : []),
     h("button", { type: "button", class: "dots", "aria-label": t("more", { name: task.text }), "aria-haspopup": "menu", "aria-expanded": "false", onclick: menu }, icon("dots")),
   );
-  row.addEventListener("dragstart", (event) => { event.dataTransfer.setData("text/task", `${list}:${task.id}`); event.dataTransfer.effectAllowed = "move"; row.classList.add("dragged"); });
+  row.addEventListener("dragstart", (event) => { event.dataTransfer.setData("text/task", task.id); event.dataTransfer.effectAllowed = "move"; row.classList.add("dragged"); });
   row.addEventListener("dragend", () => row.classList.remove("dragged"));
   row.addEventListener("contextmenu", (event) => { event.preventDefault(); menu({ currentTarget: row.querySelector(".dots") }); });
   return row;
@@ -505,21 +531,25 @@ function paintTasks() {
   $("late-list").hidden = !lateOpen;
   $("late-show").textContent = t(lateOpen ? "hide" : "show");
   $("late-show").setAttribute("aria-expanded", String(lateOpen));
-  flow($("late-list"), lateOpen ? late.map((task) => taskRow(task, "tasks", { late: true })) : []);
+  flow($("late-list"), lateOpen ? late.map((task) => taskRow(task, { late: true })) : []);
 
   const none = selected === today
     ? h("li", { class: "nothing" }, h("strong", {}, t("emptyToday")), t("tryTask"))
     : h("li", { class: "nothing" }, h("strong", {}, t("emptyDay")));
-  flow($("tasks"), open.length ? open.map((task) => taskRow(task, "tasks", { next: task === next })) : finished.length ? [h("li", { class: "nothing" }, h("strong", {}, t(selected === today ? "allDone" : "doneDay")))] : [none]);
+  flow($("tasks"), open.length ? open.map((task) => taskRow(task, { next: task === next })) : finished.length ? [h("li", { class: "nothing" }, h("strong", {}, t(selected === today ? "allDone" : "doneDay")))] : [none]);
   $("finished").hidden = !finished.length;
   $("hide-done").setAttribute("aria-expanded", String(!state.hideDone));
   $("hide-done").querySelector("span").textContent = t("finished", { n: finished.length });
-  flow($("done-list"), state.hideDone ? [] : finished.map((task) => taskRow(task, "tasks")));
+  flow($("done-list"), state.hideDone ? [] : finished.map((task) => taskRow(task)));
 
-  const todos = [...state.todos.filter(waits), ...state.todos.filter((todo) => !waits(todo))];
-  $("anytime").hidden = !todos.length;
+  // What is in the backlog waits on the board, and is only counted here.
+  const later = state.todos.filter((todo) => statusOf(todo) === "backlog").length;
+  const todos = [...state.todos.filter(waits), ...state.todos.filter((todo) => !waits(todo))].filter((todo) => statusOf(todo) !== "backlog");
+  $("anytime").hidden = !todos.length && !later;
+  $("open-backlog").hidden = !later;
+  $("open-backlog").textContent = later ? plural("inBacklog", later) : "";
   $("clear-todos").hidden = !state.todos.some((todo) => todo.done);
-  flow($("todos"), todos.map((todo) => taskRow(todo, "todos")));
+  flow($("todos"), todos.map((todo) => taskRow(todo)));
   settleTasks();
   paintAdd();
 }
@@ -572,30 +602,35 @@ function chooseGoes(event) {
   ], t("chooseDay"));
 }
 
-// ---- one task, opened from the sky ----
-function openTask(task, from) {
-  if (from.getAttribute("aria-expanded") === "true") return;
-  const at = instant(task.date, task.time);
-  const left = at - Date.now();
-  const running = state.focus.endsAt && state.focus.on === task.id;
-  let close;
-  const done = h("button", { type: "button", class: `button${task.done ? " settled" : ""}`, onclick: act(() => {
-    finish(state.tasks.find((entry) => entry.id === task.id) ?? task, "tasks");
-    if (task.done) return close();
-    done.classList.add("settled");
-    done.replaceChildren(icon("check"), t("isDone"));
-    pop(done);
-    setTimeout(() => close(), calm.on ? 0 : 620);
-  }) }, icon("check"), t(task.done ? "isDone" : "markIt"));
-  const node = h("div", { class: "task-card", role: "dialog" },
-    h("p", { class: `when${left < 0 && !task.done ? " over" : ""}` }, left < 0 ? t("agoTime", { gap: gap(-left) }) : t("inTime", { gap: gap(left) })),
-    h("p", { class: "big" }, timeText(at)),
-    h("h2", { dir: "auto" }, task.text), done,
-    task.done ? null : h("div", { class: "row" },
-      h("button", { type: "button", class: "button soft", onclick: () => { close(); if (!running) startFocus(task.id); showView("focus"); } }, icon("focus"), running ? t("focusing") : t("focusFor", { n: state.focus.minutes })),
-      h("button", { type: "button", class: "button soft", onclick: () => { close(); askTime(from, task); } }, icon("clock"), t("time"))));
-  close = floating(from, node, task.text);
-  done.focus({ preventScroll: true });
+// ---- one task with everything about it ----
+function openTask(task, from) { openCard(task.id, from, tools); } // a declaration: the day line asks for it before this line is reached
+function askDue(anchor, id) {
+  const go = (date) => act(() => change(id, { date }));
+  const now = cardOf(id).date;
+  openMenu(anchor, [
+    now !== today && { icon: "calendar", label: t("today"), run: go(today) },
+    now !== addDays(today, 1) && { icon: "next-day", turns: true, label: t("tomorrow"), run: go(addDays(today, 1)) },
+    { icon: "calendar", label: t("chooseDay"), leads: true, run: () => askDay(anchor, now ?? today, act((date) => change(id, { date }))) },
+    now && "line",
+    now && { icon: "x", label: t("noDue"), run: go(null) },
+  ], t("due"));
+}
+const dot = (goal) => h("i", { class: "tint", "data-tint": goal.tint });
+function askGoal(anchor, id) {
+  const now = goalOf(cardOf(id));
+  openMenu(anchor, [
+    ...state.goals.map((goal) => ({ mark: dot(goal), label: goal.name, end: goal === now ? icon("check") : undefined, run: act(() => change(id, { goal: goal.id })) })),
+    now && { icon: "x", label: t("noGoalYet"), run: act(() => change(id, { goal: undefined })) },
+    state.goals.length > 0 && "line",
+    { icon: "plus", label: t("newGoal"), leads: true, run: () => askText(anchor, { name: t("newGoal"), value: "", save: (name) => change(id, { goal: makeGoal({ name }).id }) }) },
+  ], t("goalWord"));
+}
+// Adds a task from what was written, in a column of the board or in a goal.
+function addTask({ text, date, time, star }, { status, goal } = {}) {
+  const task = { id: newId(), text, date: date ?? (time ? today : null), time: time ?? null, star: Boolean(star), done: false, ...(status && status !== "todo" ? { status } : {}), ...(goal ? { goal } : {}) };
+  const list = task.date ? "tasks" : "todos";
+  set(list, [...state[list], task]);
+  return task;
 }
 
 // ================= Notes =================
@@ -1008,22 +1043,60 @@ function niceStep(target) {
   const size = 10 ** Math.floor(Math.log10(rough));
   return [1, 2, 5, 10].map((n) => n * size).find((n) => n >= rough) ?? rough;
 }
-function goalWhen(goal) {
-  if (goal.current >= goal.target) return t("reached");
+// A goal is measured by its tasks, or by a number you count.
+const tasksOf = (goal) => cards().filter((task) => task.goal === goal.id);
+const goalAt = (goal) => progressOf(goal, tasksOf(goal));
+const goalWords = (goal, at = goalAt(goal)) => (goal.target ? `${amount(at.done)} ${t("ofTarget", { n: amount(at.all) })}` : at.all ? t("ofTasks", { n: at.done, all: at.all }) : t("noTasksYet"));
+function goalWhen(goal, at = goalAt(goal)) {
+  if (at.reached) return t("reached");
   if (!goal.by) return "";
   const left = daysBetween(today, goal.by);
   return left < 0 ? plural("daysOver", -left) : left === 0 ? t("dueToday") : plural("daysLeft", left);
 }
 // "5 to go, 1 every 16 days": what it takes to be there in time.
-function goalPace(goal) {
-  const [left, days] = [goal.target - goal.current, goal.by ? daysBetween(today, goal.by) : 0];
+function goalPace(goal, { done, all } = goalAt(goal)) {
+  const [left, days] = [all - done, goal.by ? daysBetween(today, goal.by) : 0];
   if (left <= 0 || days <= 0) return null;
-  const words = { left: goal.target >= 10000 ? brief(left) : amount(left) };
+  const words = { left: all >= 10000 ? brief(left) : amount(left) };
   const rate = left / days;
   if (rate < 0.75) return t("paceEvery", { ...words, n: Math.round(days / left) });
   return Math.round(rate) === 1 ? t("paceOneDay", words) : t("paceDay", { ...words, n: rate >= 10000 ? brief(rate) : amount(Math.ceil(rate)) });
 }
 const barFill = (share) => { const fill = h("i"); fill.style.setProperty("--share", share.toFixed(4)); return fill; };
+const makeGoal = (fields) => {
+  const used = state.goals.map((goal) => goal.tint);
+  const often = (tint) => used.filter((other) => other === tint).length;
+  const tint = [...Array(TINTS).keys()].sort((a, b) => often(a) - often(b) || a - b)[0]; // the colour that is used least
+  const goal = { id: newId(), name: "", target: null, current: 0, by: null, tint, ...fields };
+  set("goals", [...state.goals, goal]);
+  return goal;
+};
+function askTint(anchor, goal) {
+  const node = h("div", { class: "tints", role: "dialog" }, ...Array.from({ length: TINTS }, (_, tint) => h("button", { type: "button", "data-tint": tint, "aria-pressed": String(tint === goal.tint), "aria-label": `${t("colour")} ${num(tint + 1)}`, onclick: act(() => { close(); patch("goals", goal.id, { tint }); }) })));
+  const close = floating(anchor, node, t("colour"));
+  node.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+}
+const goalMenu = (goal, from, { board = true } = {}) => [
+  board && { icon: "board", label: t("goalBoard"), leads: true, run: () => planner.open(from, { goal: goal.id }) },
+  board && "line",
+  { icon: "edit", label: t("rename"), leads: true, run: () => askText(from, { name: t("name"), value: goal.name, save: (name) => patch("goals", goal.id, { name }) }) },
+  { icon: "goals", label: t(goal.target ? "changeTarget" : "byNumber"), leads: true, run: () => askText(from, { name: t("goalTarget"), value: goal.target ? amount(goal.target) : "", numeric: true, save: (target) => target > 0 && patch("goals", goal.id, { target }) }) },
+  goal.target && { icon: "tasks", label: t("byTasks"), run: act(() => patch("goals", goal.id, { target: null })) },
+  { icon: "calendar", label: t("changeDate"), leads: true, run: () => askLater(from, goal.by && goal.by > today ? goal.by : addDays(today, 30), act((date) => patch("goals", goal.id, { by: date }))) },
+  goal.by && { icon: "x", label: t("noFinish"), run: act(() => patch("goals", goal.id, { by: null })) },
+  { icon: "drop", label: t("colour"), leads: true, run: () => askTint(from, goal) },
+  "line",
+  { icon: "trash", label: t("remove"), danger: true, run: act(() => remove("goals", [goal])) },
+];
+// The number of a goal you count, with a step up and a step down.
+function goalSteps(goal) {
+  const step = niceStep(goal.target);
+  const count = act((value) => patch("goals", goal.id, { current: Math.max(0, value) }));
+  return h("div", { class: `steps${goal.target >= 1e5 ? " long" : ""}` },
+    h("button", { type: "button", class: "step less", "aria-label": t("takeAway", { n: amount(step) }), onclick: () => count(goal.current - step) }, stepText("−", step)),
+    h("label", {}, h("input", { class: "count", inputmode: "decimal", "aria-label": t("goalProgress", { name: goal.name }), value: amount(goal.current), onchange: (event) => count(readNumber(event.target.value) || 0) }), t("ofTarget", { n: amount(goal.target) })),
+    h("button", { type: "button", class: "step more", "aria-label": t("addSome", { n: amount(step) }), onclick: () => count(goal.current + step) }, stepText("+", step)));
+}
 let goalBy = null;
 function paintGoals() {
   const view = $("view-goals");
@@ -1034,7 +1107,7 @@ function paintGoals() {
     view.append(viewHead([t("goals")]), h("div", { class: "scroll" }, h("ul", { id: "goal-list" })), h("form", { class: "small-form", id: "add-goal", onsubmit: act((event) => {
       event.preventDefault();
       if (!name.value.trim()) return name.focus();
-      set("goals", [...state.goals, { id: newId(), name: name.value.trim(), target: readNumber(target.value) || 1, current: 0, by: goalBy }]);
+      makeGoal({ name: name.value.trim(), target: readNumber(target.value) || null, by: goalBy });
       event.target.reset();
       goalBy = null;
       paintGoals();
@@ -1043,27 +1116,21 @@ function paintGoals() {
   }
   $("goal-by").textContent = goalBy ? t("finishBy", { day: cal.dated(goalBy, today) }) : t("noFinish");
   flow($("goal-list"), state.goals.length ? state.goals.map((goal) => {
-    const reached = goal.current >= goal.target;
-    const step = niceStep(goal.target);
-    const change = act((value) => patch("goals", goal.id, { current: Math.max(0, value) }));
-    return h("li", { class: `goal${reached ? " reached" : ""}`, "data-id": goal.id },
-      h("div", { class: "line" }, h("strong", { dir: "auto" }, goal.name), h("span", { class: "quiet" }, goalWhen(goal)), rowMenu(goal.name, (from) => [
-        renames("goals", goal),
-        { icon: "goals", label: t("changeTarget"), leads: true, run: () => askText(from, { name: t("goalTarget"), value: amount(goal.target), numeric: true, save: (target) => target > 0 && patch("goals", goal.id, { target }) }) },
-        { icon: "calendar", label: t("changeDate"), leads: true, run: () => askLater(from, goal.by && goal.by > today ? goal.by : addDays(today, 30), act((date) => patch("goals", goal.id, { by: date }))) },
-        goal.by && { icon: "x", label: t("noFinish"), run: act(() => patch("goals", goal.id, { by: null })) },
-        "line",
-        { icon: "trash", label: t("remove"), danger: true, run: act(() => remove("goals", [goal])) },
-      ])),
-      h("div", { class: "bar", role: "progressbar", "aria-label": goal.name, "aria-valuemin": "0", "aria-valuemax": String(goal.target), "aria-valuenow": String(Math.min(goal.current, goal.target)) }, barFill(Math.min(1, goal.current / goal.target))),
-      goalPace(goal) ? h("p", { class: "quiet pace" }, goalPace(goal)) : null,
-      h("div", { class: `steps${goal.target >= 1e5 ? " long" : ""}` },
-        h("button", { type: "button", class: "step less", "aria-label": t("takeAway", { n: amount(step) }), onclick: () => change(goal.current - step) }, stepText("−", step)),
-        h("label", {}, h("input", { class: "count", inputmode: "decimal", "aria-label": t("goalProgress", { name: goal.name }), value: amount(goal.current), onchange: (event) => change(readNumber(event.target.value) || 0) }), t("ofTarget", { n: amount(goal.target) })),
-        h("button", { type: "button", class: "step more", "aria-label": t("addSome", { n: amount(step) }), onclick: () => change(goal.current + step) }, stepText("+", step))));
-  }) : [h("li", { class: "nothing" }, h("strong", {}, t("emptyGoals"))), h("li", {}, ideas(words_("goalIdeas").map(([text, name, target]) => [text, { name, target }]), ({ name, target }) => set("goals", [...state.goals, { id: newId(), name, target, current: 0, by: null }])))]);
+    const at = goalAt(goal);
+    const tasks = tasksOf(goal);
+    const next = goal.target ? [] : tasks.filter((task) => !task.done || settling.has(task.id)).sort((a, b) => order(a) - order(b) || byDue(a, b)).slice(0, 3);
+    const board = (words) => h("button", { type: "button", class: "text-button to-board", onclick: (event) => planner.open(event.currentTarget, { goal: goal.id }) }, words);
+    return h("li", { class: `goal${at.reached ? " reached" : ""}`, "data-id": goal.id, "data-tint": goal.tint },
+      h("div", { class: "line" }, h("i", { class: "tint", "data-tint": goal.tint }), h("strong", { dir: "auto" }, goal.name), h("span", { class: "quiet" }, goalWhen(goal, at)), rowMenu(goal.name, (from) => goalMenu(goal, from))),
+      h("div", { class: "bar", role: "progressbar", "aria-label": goal.name, "aria-valuemin": "0", "aria-valuemax": String(at.all), "aria-valuenow": String(Math.min(at.done, at.all)), "aria-valuetext": goalWords(goal, at) }, barFill(at.share)),
+      goalPace(goal, at) ? h("p", { class: "quiet pace" }, goalPace(goal, at)) : null,
+      goal.target ? goalSteps(goal) : next.length ? h("ul", { class: "tasks" }, ...next.map((task) => taskRow(task, { days: true }))) : null,
+      goal.target && !tasks.length ? null : board(!tasks.length ? t("firstTask") : goalWords({ target: null }, progressOf({}, tasks))));
+  }) : [h("li", { class: "nothing" }, h("strong", {}, t("emptyGoals"))), h("li", {}, ideas(words_("goalIdeas").map(([text, name, target]) => [text, { name, target }]), makeGoal))]);
   paintGoalWidget();
 }
+// What is being worked on comes first, what waits in the backlog last.
+const order = (task) => ({ doing: 0, todo: 1, backlog: 2 })[statusOf(task)] ?? 3;
 const askLater = (anchor, start, onPick) => openDayPicker(anchor, { cal, today, selected: start, after: today, mark: marksOf(new Map()), words: pickerWords(t("chooseDay")), onPick });
 
 // ================= Habits =================
@@ -1107,47 +1174,163 @@ function paintHabits() {
 }
 
 // ================= Focus =================
-let lengthThumb;
+const PHASE_WORDS = { work: "focus", rest: "shortBreak", long: "longBreak" };
+let phaseThumb;
 let focusTimer;
-const focusLeft = () => { const { minutes, endsAt } = state.focus; return endsAt ? Math.max(0, endsAt - Date.now()) : minutes * MINUTE; };
-const focusClock = () => { const seconds = Math.ceil(focusLeft() / 1000); return num(`${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`); };
-const startFocus = (id = null) => set("focus", { ...state.focus, on: id, endsAt: Date.now() + state.focus.minutes * MINUTE });
-const toggleFocus = () => (state.focus.endsAt ? set("focus", { ...state.focus, on: null, endsAt: null }) : startFocus());
+let rangFor = state.focus.last?.at; // the bell rings only for what ends from now on
+const focusClock = () => { const seconds = Math.ceil(timeLeft(state.focus) / 1000); return num(`${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`); };
+const focusTask = () => { const task = cardOf(state.focus.on); return task && !task.done ? task : null; };
+const comma = () => (persian() ? "، " : ", ");
+
+// What was worked until now goes into the time record before the timer turns to something else.
+// The timer always gets its new state first: the record draws it again, and a session that is over would end once more.
+function noteFocus(focus, until = Date.now()) {
+  const entry = signed(stretch(focus, until), cardOf(focus.on));
+  if (entry) set("times", keep(state.times, entry));
+}
+const turnFocus = (next) => { const was = state.focus; set("focus", next); noteFocus(was); };
+// One clock at a time: the timer and a recording never count the same minutes.
+function playFocus() {
+  if (state.focus.endsAt) return turnFocus(pause(state.focus));
+  if (state.times.on) set("times", stopTimes(state.times));
+  set("focus", begin(state.focus));
+  underway();
+}
+const underway = () => { const task = focusTask(); if (task && state.focus.phase === "work" && statusOf(task) !== "doing") change(task.id, { status: "doing" }); };
+function focusOn(id) {
+  if (id === state.focus.on) return;
+  const was = state.focus;
+  set("focus", workOn(was, id));
+  if (was.on) noteFocus(was);
+  if (state.focus.endsAt) underway();
+}
+function startFocus(id) {
+  if (state.focus.phase !== "work") turnFocus(goTo(state.focus, "work"));
+  focusOn(id);
+  if (!state.focus.endsAt) playFocus();
+}
+// The time is up. The background does the same when no planner is open.
+function endFocus() {
+  const was = state.focus;
+  const next = finishPhase(was);
+  if (!next) return;
+  set("focus", next);
+  noteFocus(was, was.endsAt);
+}
+
+// ---- the time record: how long you really worked on something ----
+function record(id) {
+  if (state.times.on?.task === id) return stopRecord();
+  const task = cardOf(id);
+  if (!task) return;
+  if (state.focus.endsAt) turnFocus(pause(state.focus));
+  set("times", startTimes(state.times, task));
+  if (statusOf(task) !== "doing") move(id, "doing");
+}
+const stopRecord = () => set("times", stopTimes(state.times));
+
+// The tasks you may want to work on now, the likeliest first. write: what to do when there is none yet.
+function chooseTask(anchor, { now, name, none, onPick, from = cards(), write = writeTask }) {
+  const rank = (task) => (statusOf(task) === "doing" ? 0 : task.date === today ? 1 : !task.date ? 3 : task.date < today ? 2 : 4);
+  const list = from.filter((task) => !task.done && statusOf(task) !== "backlog" && rank(task) < 4).sort((a, b) => rank(a) - rank(b) || byTime(a, b)).slice(0, 9);
+  openMenu(anchor, [
+    ...list.map((task) => ({ icon: task.id === now ? "check" : "tasks", label: task.text, end: task.time && task.date === today ? timeText(instant(today, task.time)) : undefined, run: act(() => onPick(task.id)) })),
+    list.length > 0 && none && "line",
+    list.length > 0 ? none && { icon: "x", label: none, run: () => onPick(null) } : { icon: "plus", label: t("newTask"), leads: true, run: write },
+  ], name);
+}
+const chooseFocus = (event) => chooseTask(event.currentTarget, { now: state.focus.on, name: t("chooseTask"), none: t("noTask"), onPick: focusOn });
+// How long everything lasts, and what starts by itself.
+function askTimer(event) {
+  const anchor = event.currentTarget;
+  if (anchor.getAttribute("aria-expanded") === "true") return;
+  const tune = (key, name, unit, step, least, most) => {
+    const input = h("input", { class: "count", inputmode: "numeric", "aria-label": name, onchange: () => put(readNumber(input.value)) });
+    const put = (value) => { set("focus", { ...state.focus, [key]: Math.min(most, Math.max(least, Math.round(value) || least)) }); input.value = num(state.focus[key]); };
+    const by = (sign, word) => h("button", { type: "button", class: "step", "aria-label": `${name}. ${t(word, { n: step })}`, onclick: () => put(state.focus[key] + sign * step) }, sign > 0 ? "+" : "−");
+    input.value = num(state.focus[key]);
+    return h("div", { class: "tune" }, h("span", {}, name), h("div", { class: "steps" }, by(-1, "takeAway"), h("label", {}, input, h("span", {}, unit)), by(1, "addSome")));
+  };
+  const flag = (key, name) => h("label", { class: "tune" }, h("span", {}, name), h("input", { type: "checkbox", class: "switch", role: "switch", checked: state.focus[key], onchange: (event) => set("focus", { ...state.focus, [key]: event.target.checked }) }));
+  const node = h("div", { class: "tune-sheet", role: "dialog" },
+    tune("minutes", t("focus"), t("minuteUnit"), 5, 1, 180), tune("rest", t("shortBreak"), t("minuteUnit"), 1, 1, 60), tune("longRest", t("longBreak"), t("minuteUnit"), 5, 1, 120), tune("rounds", t("longAfter"), t("sessionUnit"), 1, 2, 10),
+    h("hr"), flag("autoRest", t("autoRest")), flag("autoWork", t("autoWork")), flag("sound", t("bell")));
+  floating(anchor, node, t("timerOptions"));
+  node.querySelector("button").focus({ preventScroll: true });
+}
 function buildFocus() {
   const ring = (cls) => s("circle", { class: cls, cx: 60, cy: 60, r: 54, pathLength: 100 });
-  const lengths = h("div", { class: "segments", id: "lengths", role: "group", "aria-label": t("focusLength") }, h("i", { class: "thumb", "aria-hidden": "true" }),
-    ...[15, 25, 50].map((minutes) => h("button", { type: "button", "data-minutes": String(minutes), "aria-label": t("minutesLong", { n: minutes }), onclick: () => set("focus", { ...state.focus, minutes }) }, t("minutes", { n: minutes }))));
-  $("view-focus").replaceChildren(viewHead([t("focus")]), h("div", { class: "focus-body" },
-    h("div", { class: "dial" }, s("svg", { viewBox: "0 0 120 120", "aria-hidden": "true" }, ring(""), ring("left-over")), h("time", { id: "focus-left", dir: "ltr", role: "timer" })),
-    h("p", { class: "focus-task", id: "focus-task", hidden: true }),
-    lengths, h("button", { type: "button", class: "button", id: "focus-go", onclick: toggleFocus }, icon("play-on"), h("span")),
+  const phases = h("div", { class: "segments", id: "phases", role: "group", "aria-label": t("focusPhase") }, h("i", { class: "thumb", "aria-hidden": "true" }),
+    ...PHASES.map((phase) => h("button", { type: "button", "data-phase": phase, onclick: () => { if (phase !== state.focus.phase) turnFocus(goTo(state.focus, phase)); } }, t(PHASE_WORDS[phase]))));
+  const head = viewHead([t("focus")]);
+  head.append(h("button", { type: "button", class: "icon-button", id: "focus-options", tip: t("timerOptions"), "aria-haspopup": "dialog", "aria-expanded": "false", onclick: askTimer }, icon("adjust")));
+  $("view-focus").replaceChildren(head, h("div", { class: "focus-body" }, phases,
+    h("div", { class: "dial" }, s("svg", { viewBox: "0 0 120 120", "aria-hidden": "true" }, ring(""), ring("left-over")), h("time", { id: "focus-left", dir: "ltr", role: "timer" }), h("p", { class: "rounds", id: "focus-rounds", role: "img" })),
+    h("button", { type: "button", class: "chip", id: "focus-task", "aria-haspopup": "menu", "aria-expanded": "false", onclick: chooseFocus }, icon("tasks"), h("span"), icon("down")),
+    h("div", { class: "focus-keys" },
+      h("button", { type: "button", class: "icon-button", id: "focus-reset", tip: t("startOver"), onclick: () => turnFocus(reset(state.focus)) }, icon("undo")),
+      h("button", { type: "button", class: "button", id: "focus-go", onclick: playFocus }, icon("play-on"), h("span")),
+      h("button", { type: "button", class: "icon-button", id: "focus-skip", tip: t("skipOn"), onclick: () => turnFocus(skip(state.focus)) }, icon("skip"))),
     h("div", { class: "week-chart" }, h("p", { class: "quiet", id: "focus-count" }), h("ol", { id: "focus-week", "aria-label": t("focusWeek") }))));
-  lengthThumb?.forget();
-  lengthThumb = new Thumb(lengths, { lens });
+  phaseThumb?.forget();
+  phaseThumb = new Thumb(phases, { lens });
 }
 function paintFocus() {
-  const { minutes, endsAt, log, on: id } = state.focus;
-  const share = focusLeft() / (minutes * MINUTE);
-  $("focus-left").textContent = focusClock();
-  $("focus-left").parentNode.classList.toggle("running", Boolean(endsAt));
-  $("view-focus").querySelector(".left-over").setAttribute("stroke-dasharray", `${(share * 100).toFixed(2)} 200`);
-  $("focus-go").querySelector("span").textContent = t(endsAt ? "stop" : "start");
+  const { focus } = state;
+  const { phase, endsAt, round, rounds, log, last } = focus;
+  if (last && last.at !== rangFor) { rangFor = last.at; if (focus.sound && Date.now() - last.at < 15000) chime(last.phase); }
+  const paused = isPaused(focus);
+  const dial = $("focus-left").parentNode;
+  dial.classList.toggle("running", Boolean(endsAt));
+  dial.classList.toggle("paused", paused);
+  $("view-focus").classList.toggle("resting", phase !== "work");
+  // One dot for each session until the long break: done, going on, still to come.
+  const now = Math.min(rounds, phase === "work" ? round + 1 : round);
+  $("focus-rounds").replaceChildren(...Array.from({ length: rounds }, (_, i) => h("i", { class: i < round ? "full" : i === round && phase === "work" ? "going" : "" })));
+  label($("focus-rounds"), t("roundOf", { n: Math.max(1, now), all: rounds }));
+  paintFocusTask();
+  $("focus-go").querySelector("span").textContent = t(endsAt ? "pause" : paused ? "goOn" : "start");
   $("focus-go").classList.toggle("soft", Boolean(endsAt));
-  swapIcon($("focus-go"), endsAt ? "stop-on" : "play-on");
-  const task = endsAt && id ? state.tasks.find((entry) => entry.id === id) : null;
-  $("focus-task").hidden = !task;
-  if (task) $("focus-task").replaceChildren(h("span", {}, t("workingOn")), name_(task.text));
-  for (const button of $("lengths").querySelectorAll("button")) { button.disabled = Boolean(endsAt); button.setAttribute("aria-pressed", String(Number(button.dataset.minutes) === minutes)); }
-  lengthThumb.to($("lengths").querySelector('[aria-pressed="true"]'), lengthThumb.placed);
+  swapIcon($("focus-go"), endsAt ? "pause-on" : "play-on");
+  $("focus-reset").disabled = !endsAt && !paused;
+  for (const button of $("phases").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.phase === phase));
+  phaseThumb.to($("phases").querySelector('[aria-pressed="true"]'), phaseThumb.placed);
   const count = log[today] ?? 0;
-  $("focus-count").textContent = endsAt ? t("focusOn") : count ? plural("focusCount", count) : t("focusNone");
+  const time = total(state.times.log.filter((entry) => entry.focus), instant(today, "00:00"));
+  $("focus-count").textContent = count ? plural("focusCount", count) + (time >= MINUTE ? comma() + gap(time) : "") : t("focusNone");
   const week = lastWeek();
   const most = Math.max(3, ...week.map((key) => log[key] ?? 0));
   $("focus-week").replaceChildren(...week.map((key) => { const n = log[key] ?? 0; const bar = h("i"); bar.style.height = `${(n / most) * 34 + 4}px`; return h("li", { class: [n && "has", key === today && "is-today"].filter(Boolean).join(" "), "aria-label": `${cal.long(key)}: ${num(n)}`, "data-tip": n ? `${cal.brief(key)}: ${num(n)}` : undefined }, bar, h("span", {}, dayLetter(key))); }));
-  paintFocusWidget();
-  // The next change of the digits, right on the second.
+  tick();
+}
+function paintFocusTask() {
+  const task = focusTask();
+  const chip = $("focus-task");
+  chip.querySelector("span").replaceChildren(task ? name_(task.text) : t("chooseTask"));
+  chip.setAttribute("aria-label", task ? t("focusOnTask", { name: task.text }) : t("chooseTask"));
+  chip.classList.toggle("chosen", Boolean(task));
+}
+// Everything that changes with each second of a timer or a recording.
+function tick() {
+  const { focus, times } = state;
   clearTimeout(focusTimer);
-  if (endsAt && !document.hidden) focusTimer = setTimeout(paintFocus, (focusLeft() % 1000) + 12);
+  if (focus.endsAt && !timeLeft(focus)) return endFocus();
+  $("focus-left").textContent = focusClock();
+  $("view-focus").querySelector(".left-over").setAttribute("stroke-dasharray", `${((1 - partGone(focus)) * 100).toFixed(2)} 200`);
+  paintFocusWidget();
+  paintTitle();
+  paintCard();
+  planner.tick();
+  // The next change of the digits, right on the second.
+  const next = focus.endsAt ? timeLeft(focus) % 1000 : times.on ? 1000 - ((Date.now() - times.on.from) % 1000) : null;
+  if (next !== null && !document.hidden) focusTimer = setTimeout(tick, next + 12);
+}
+// The time that is left stands in the name of the tab, to be seen from another one.
+function paintTitle() {
+  const { focus, times } = state;
+  const [name, ms] = focus.endsAt ? [t(PHASE_WORDS[focus.phase]), timeLeft(focus)] : times.on ? [times.on.text, Date.now() - times.on.from] : [];
+  const title = name ? `${t("minutes", { n: focus.endsAt ? Math.ceil(ms / MINUTE) : Math.floor(ms / MINUTE) })} · ${name}` : "Sky Planner";
+  if (document.title !== title) document.title = title;
 }
 
 // ================= Countdown =================
@@ -1211,14 +1394,15 @@ const big = (value, unit, cls = "") => h("p", { class: `big ${cls}` }, h("span",
 const percent = (share) => { const n = num(Math.round(share * 100)); return persian() ? [h("sup", {}, "٪"), n] : [n, h("sup", {}, "%")]; };
 
 function paintGoalWidget() {
-  const open = state.goals.filter((goal) => goal.current < goal.target).sort((a, b) => (a.by ?? "9").localeCompare(b.by ?? "9"));
+  const at = new Map(state.goals.map((goal) => [goal, goalAt(goal)]));
+  const open = state.goals.filter((goal) => !at.get(goal).reached).sort((a, b) => (a.by ?? "9").localeCompare(b.by ?? "9"));
   const goal = open[0] ?? state.goals[0];
-  const share = goal ? Math.min(1, goal.current / goal.target) : 0;
-  const words = goal ? `${amount(goal.current)} ${t("ofTarget", { n: amount(goal.target) })}` : t("noGoal");
-  const shown = goal?.target >= 10000 ? t("ofTarget", { n: brief(goal.target) }) : words; // big numbers don't fit inside the arc
+  const { share, done, all } = at.get(goal) ?? { share: 0 };
+  const words = goal ? goalWords(goal, at.get(goal)) : t("noGoal");
+  const shown = !goal || !all ? words : t("ofTarget", { n: all >= 10000 ? brief(all) : amount(all) }); // big numbers don't fit inside the arc
   const old = $("widget-goals").querySelector(".value")?.getAttribute("stroke-dasharray");
   const drawing = gauge(share);
-  widget("goals", { title: goal ? goal.name : t("goals"), picture: "goals", says: goal ? `${goal.name}, ${words}` : words, parts: [drawing, h("p", { class: "big in-gauge" }, h("span", { class: "count" }, ...(goal ? percent(share) : [icon("plus")])), h("small", {}, shown))] });
+  widget("goals", { title: goal ? goal.name : t("goals"), picture: "goals", says: goal ? `${goal.name}, ${words}` : words, parts: [drawing, h("p", { class: "big in-gauge" }, h("span", { class: "count" }, ...(goal ? percent(share) : [icon("plus")])), h("small", {}, goal && all < 10000 && all ? `${amount(done)} ${shown}` : shown))] });
   grow(drawing.querySelector(".value"), old);
 }
 // Charts grow from what they showed before; the first time, from nothing.
@@ -1238,24 +1422,31 @@ function paintHabitWidget() {
   ] });
 }
 function paintFocusWidget() {
-  const { endsAt, minutes, log } = state.focus;
-  const running = Boolean(endsAt);
-  const count = log[today] ?? 0;
+  const { focus, times } = state;
+  const running = Boolean(focus.endsAt);
+  const recording = !running && times.on;
+  const begun = running || isPaused(focus);
+  const count = focus.log[today] ?? 0;
   const box = $("widget-focus");
-  const says = `${focusClock()}. ${running ? t("focusing") : count ? plural("focusCount", count) : t("focusNone")}`;
+  const clock = recording ? num(stopwatch(Date.now() - times.on.from)) : focusClock();
   // While it runs only the digits and the line change, once a second.
-  if (running && box.dataset.running === "true") {
-    box.querySelector(".count").textContent = focusClock();
-    box.querySelector(".bar i").style.setProperty("--share", (1 - focusLeft() / (minutes * MINUTE)).toFixed(4));
-    return;
+  const stamp = JSON.stringify([running, begun, recording && times.on, focus.phase, count]);
+  if (begun || recording) {
+    const share = () => partGone(focus).toFixed(4);
+    if (box.dataset.stamp === stamp) { box.querySelector(".count").textContent = clock; if (!recording) box.querySelector(".bar i").style.setProperty("--share", share()); return; }
   }
-  box.dataset.running = String(running);
-  const play = h("button", { type: "button", class: `widget-play${running ? " running" : ""}`, id: "focus-toggle", tip: t(running ? "stopFocus" : "startFocus"), onclick: (event) => { event.stopPropagation(); toggleFocus(); $("focus-toggle")?.focus({ preventScroll: true }); } }, icon(running ? "stop-on" : "play-on"));
+  box.dataset.stamp = stamp;
+  box.classList.toggle("resting", focus.phase !== "work" && !recording);
+  const name = recording ? times.on.text : running && focus.phase === "work" ? t("focusing") : isPaused(focus) ? t("paused") : t(PHASE_WORDS[focus.phase]);
+  const says = `${clock}. ${begun || recording ? name : count ? plural("focusCount", count) : t("focusNone")}`;
+  const [word, picture, press] = recording ? ["stopRecord", "stop-on", stopRecord] : [running ? "pause" : isPaused(focus) ? "goOn" : focus.phase === "work" ? "startFocus" : "startRest", running ? "pause-on" : "play-on", playFocus];
+  const play = h("button", { type: "button", class: `widget-play${running || recording ? " running" : ""}`, id: "focus-toggle", tip: t(word), onclick: (event) => { event.stopPropagation(); press(); $("focus-toggle")?.focus({ preventScroll: true }); } }, icon(picture));
   box.querySelector(".widget-play")?.remove();
-  widget("focus", { title: running ? t("focusing") : t("focus"), picture: "focus", says, parts: [
-    big(focusClock()), play,
-    running ? h("div", { class: "bar" }, barFill(1 - focusLeft() / (minutes * MINUTE)))
-      : h("p", { class: "sessions" }, ...Array.from({ length: Math.min(5, Math.max(3, count)) }, (_, i) => h("i", { class: i < count ? "full" : "" })), h("span", {}, count ? t("focusShort", { n: count }) : "")),
+  widget("focus", { title: name, picture: recording ? "record" : "focus", says, parts: [
+    big(clock), play,
+    recording ? h("p", { class: "sessions" }, h("i", { class: "live" }), h("span", {}, t("recording")))
+      : begun ? h("div", { class: "bar" }, barFill(partGone(focus)))
+        : h("p", { class: "sessions" }, ...Array.from({ length: Math.min(5, Math.max(3, count)) }, (_, i) => h("i", { class: i < count ? "full" : "" })), h("span", {}, count ? t("focusShort", { n: count }) : "")),
   ] });
 }
 function paintAheadWidget() {
@@ -1302,7 +1493,7 @@ function showView(next, glide = true) {
   $("month").classList.toggle("off-stage", tucked && view !== "month");
   for (const id of ["search", "links", "photos"]) $(id).classList.toggle("off-stage", tucked && view !== "links");
   if (view === "tasks") padThumb.to($(`tab-${state.padTab}`), false);
-  if (view === "focus") lengthThumb?.to($("lengths").querySelector('[aria-pressed="true"]'), false);
+  if (view === "focus") phaseThumb?.to($("phases").querySelector('[aria-pressed="true"]'), false);
   if (tucked) kindThumb.to($("kinds").querySelector('[aria-pressed="true"]'), false);
   surfaces.stale = true;
   if (changed && glide && !calm.on) {
@@ -1314,6 +1505,19 @@ function showView(next, glide = true) {
   if (changed && inside && !tucked && view === "tasks") (document.querySelector(`#widget-${was} .widget-open`) ?? $("weather-now")).focus({ preventScroll: true });
   backdrop.request();
 }
+
+// ---- the planner: goals, the board and the time record, on a sheet of their own ----
+// What the board and a task's card can do with the things on this page.
+const tools = {
+  get today() { return today; }, get cal() { return cal; }, get lively() { return lively; },
+  isLate, dueWords, askText, act, cards, cardOf, goalOf, tasksOf, goalAt, goalWords, goalWhen, goalPace, goalSteps, goalMenu, makeGoal, settling,
+  change, move, finish, rewrite, addTask, patch, removeTask: (task) => remove(listOf(task.id), [task]), openTask, askDue, askGoal, askTime, chooseTask,
+  record, stopRecord, startFocus, playFocus, focusTask, showFocus: () => { closeDialog($("planner")); showView("focus"); },
+  gap, comma, timeText, dayWords, dayName, dayLetter, lastWeek, barFill, phaseName: () => t(PHASE_WORDS[state.focus.phase]), focusClock,
+  askHour: (anchor, time, onPick) => openTimeWheel(anchor, { time, clock24: state.settings.clock24, words: { ...wheelWords(), none: null }, onPick: act(onPick) }),
+  covered: (yes) => { backdrop.covered = yes; },
+};
+const planner = new Board($("planner"), tools);
 
 // ---- the place behind the planner: a lake, a city, or an old valley ----
 const PLACE_WORDS = { lake: "placeLake", city: "placeCity", valley: "placeValley" };
@@ -1495,7 +1699,7 @@ function paintWords() {
   root.lang = setLanguage(state.settings.lang);
   root.dir = persian() ? "rtl" : "ltr";
   rememberLook();
-  for (const [id, key] of Object.entries({ "rail-tasks": "tasks", "rail-month": "calendar", "rail-links": "shortcuts", "rail-goals": "goals", "rail-habits": "habits", "rail-focus": "focus", "rail-countdown": "countdown", "rail-weather": "weather", "hide-all": "hideAll", "open-settings": "settings", shuffle: "shuffle", "open-albums": "albums", "more-tools": "tools", "task-add": "addTask", "search-go": "searchGo", "task-star": "important", bead: "dragSun" })) label($(id), t(key));
+  for (const [id, key] of Object.entries({ "rail-tasks": "tasks", "rail-month": "calendar", "rail-links": "shortcuts", "rail-goals": "goals", "rail-habits": "habits", "rail-focus": "focus", "rail-countdown": "countdown", "rail-weather": "weather", "hide-all": "hideAll", "open-settings": "settings", "open-planner": "planner", shuffle: "shuffle", "open-albums": "albums", "more-tools": "tools", "task-add": "addTask", "search-go": "searchGo", "task-star": "important", bead: "dragSun" })) label($(id), t(key));
   for (const [id, key] of Object.entries({ "rail-tabs": "sections", rail: "sections", now: "timeWeather", month: "calendar", photos: "photos", kinds: "calendarKind", "pad-tabs": "tasks", "day-bar": "progress", links: "shortcuts", "dock-room": "shortcuts", widgets: "overview", sky: "dayPath", hours: "hoursName" })) $(id).setAttribute("aria-label", t(key));
   $("tab-tasks").querySelector("span").textContent = t("tasks");
   $("tab-notes").querySelector("span").textContent = t("notes");
@@ -1519,11 +1723,12 @@ function paintWords() {
   for (const button of $("places").children) label(button, t(PLACE_WORDS[button.dataset.place]));
   $("hours").replaceChildren($("hours").querySelector(".thumb"), ...Object.keys(HOURS).map((name) => h("button", { type: "button", "data-hour": name, "aria-pressed": "false", onclick: () => lookAt(name) }, t(`hour${name[0].toUpperCase()}${name.slice(1)}`))));
   for (const id of ["view-goals", "view-habits", "view-countdown"]) $(id).replaceChildren();
-  for (const box of $("widgets").children) { box.replaceChildren(); delete box.dataset.running; }
+  for (const box of $("widgets").children) { box.replaceChildren(); delete box.dataset.stamp; }
   weatherStamp = "";
   arc.seen = "";
   buildFocus();
   buildAlbums();
+  planner.build();
   paintPlay();
 }
 
@@ -1540,6 +1745,7 @@ function paintAll(glide = false) {
   paintCountdowns();
   paintWeather();
   showView(view, glide);
+  planner.paint();
   paintNow(true);
 }
 
@@ -1584,15 +1790,18 @@ function applySettings() {
 on(["settings"], applySettings);
 on(["tasks"], () => { paintTasks(); paintCalendar(); paintArc(); });
 on(["todos", "hideDone"], () => paintTasks());
+on(["tasks", "todos"], () => { paintGoals(); paintFocusTask(); });
+on(["tasks", "todos", "goals", "times"], () => planner.paint());
 on(["notes"], paintNotes);
 on(["padTab"], () => paintPad());
 on(["albums", "photosHidden"], paintPhotos);
 on(["albums"], paintAlbums);
 on(["links"], paintLinks);
-on(["goals"], paintGoals);
+on(["goals"], () => { paintGoals(); paintTasks(); });
+on(["times"], () => paintTasks());
 on(["habits"], paintHabits);
 on(["countdowns"], () => { paintCountdowns(); paintCalendar(); });
-on(["focus"], paintFocus);
+on(["focus", "times"], paintFocus);
 on(["weather"], () => paintWeather());
 
 for (const button of $("kinds").querySelectorAll("button")) button.addEventListener("click", () => { if (button.dataset.kind !== cal.kind) setting({ calendar: button.dataset.kind }); });
@@ -1631,9 +1840,7 @@ $("days").addEventListener("drop", (event) => {
   const day = dayUnder(event);
   if (!day) return;
   event.preventDefault();
-  const [list, id] = event.dataTransfer.getData("text/task").split(":");
-  const date = day.dataset.key;
-  if (list === "todos") { const todo = state.todos.find((entry) => entry.id === id); if (todo) planTodo(todo, { date }); } else patch("tasks", id, { date });
+  change(event.dataTransfer.getData("text/task"), { date: day.dataset.key });
 });
 
 const addBar = $("add-task");
@@ -1651,18 +1858,26 @@ addBar.addEventListener("submit", act((event) => {
   draft = blank();
   pop($("task-add"));
   if (anytime) {
-    set("todos", [...state.todos, { id: newId(), text, done: false }]);
+    addTask({ text, star });
     return $("anytime").scrollIntoView({ block: "nearest", behavior: calm.on ? "auto" : "smooth" });
   }
-  const task = { id: newId(), text, date: date ?? selected, time, star, done: false };
-  set("tasks", [...state.tasks, task]);
+  const task = addTask({ text, date: date ?? selected, time, star });
   $("tasks").querySelector(`[data-id="${task.id}"]`)?.scrollIntoView({ block: "nearest" });
   if (task.date !== selected) { const day = dayWords(task.date); toast([t("addedFor", { day: persian() ? day : day.replace(/^(Today|Tomorrow|Yesterday)$/, (word) => word.toLowerCase()) })], t("show"), () => select(task.date)); }
 }));
 $("late-show").addEventListener("click", act(() => { lateOpen = !lateOpen; paintTasks(); }));
 $("late-move").addEventListener("click", act(moveLate));
 $("hide-done").addEventListener("click", act(() => set("hideDone", !state.hideDone)));
-$("clear-todos").addEventListener("click", act(() => remove("todos", state.todos.filter((todo) => todo.done))));
+// Finished ones that count for a goal are not lost: they are filed under the day they were finished.
+$("clear-todos").addEventListener("click", act(() => {
+  const were = state.todos;
+  const gone = were.filter((todo) => todo.done);
+  for (const todo of gone) if (goalOf(todo)) change(todo.id, { date: keyOf(new Date(finishedAt(todo) || Date.now())) });
+  set("todos", state.todos.filter((todo) => !todo.done));
+  toast([plural("cleared", gone.length)], t("undo"), act(() => {
+    for (const todo of gone) if (cardOf(todo.id)) change(todo.id, { date: null }, were.indexOf(todo)); else set("todos", state.todos.toSpliced(were.indexOf(todo), 0, todo));
+  }));
+}));
 
 function tabKeys(box, tabs, choose) {
   box.addEventListener("keydown", (event) => {
@@ -1683,6 +1898,8 @@ $("rail-tabs").addEventListener("click", (event) => { const tab = event.target.c
 tabKeys($("rail-tabs"), () => [...$("rail-tabs").querySelectorAll('[role="tab"]')], (tab) => showView(tab.dataset.view));
 $("widgets").addEventListener("click", (event) => { const box = event.target.closest("[data-opens]"); if (box) showView(view === box.dataset.opens ? "tasks" : box.dataset.opens); });
 $("new-note").addEventListener("click", newNote);
+$("open-planner").addEventListener("click", (event) => planner.open(event.currentTarget));
+$("open-backlog").addEventListener("click", (event) => planner.open(event.currentTarget, { goal: "all" }));
 $("weather-now").addEventListener("click", () => { if (weather.failed && !state.weather) checkWeather(true); showView(view === "weather" && !small.matches ? "tasks" : "weather"); });
 
 $("shuffle").addEventListener("click", () => nextPhoto());
@@ -1708,6 +1925,7 @@ $("more-tools").addEventListener("click", (event) => {
   const from = event.currentTarget;
   openMenu(from, [
     isFloating && { icon: "expand", label: t("openPage"), run: openPage },
+    { icon: "board", label: t("planner"), leads: true, run: () => planner.open(from) },
     { icon: "mountains", label: t("hideAll"), run: () => hideAll(true, from) },
     { icon: "background", label: t("background"), leads: true, run: () => openSettings(from) },
     { icon: "settings", label: t("settings"), leads: true, run: () => openSettings(from) },
@@ -1719,7 +1937,7 @@ addEventListener("keydown", (event) => {
   if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || document.querySelector("dialog[open], .menu") || event.target.closest?.("input, textarea, select")) return;
   if (event.key === "Escape" && view !== "tasks") return showView("tasks");
   const digit = SECTIONS[Number(toLatinDigits(event.key)) - 1];
-  const run = digit ? () => showView(digit) : { Slash: () => { if (small.matches) showView("links"); $("query").focus(); }, KeyT: () => { showView("tasks"); set("padTab", "tasks"); $("task-text").focus(); }, KeyN: newNote, KeyH: () => hideAll(true), KeyB: nextPlace }[event.code];
+  const run = digit ? () => showView(digit) : { Slash: () => { if (small.matches) showView("links"); $("query").focus(); }, KeyT: writeTask, KeyN: newNote, KeyH: () => hideAll(true), KeyB: nextPlace, KeyP: () => planner.open($("open-planner").offsetWidth ? $("open-planner") : null) }[event.code];
   if (run) { event.preventDefault(); run(); }
 });
 small.addEventListener("change", () => { setStage(); paintAll(false); });
@@ -1752,8 +1970,9 @@ photos.refreshGoogleAlbums();
 setTimeout(photos.emptyTrash, 20000);
 
 let minuteWas = Math.floor(Date.now() / MINUTE);
-const keepWeather = () => { if (document.hidden) return; checkWeather(); paintWeather(); if (state.focus.endsAt) paintFocus(); };
+const keepWeather = () => { if (document.hidden) return; checkWeather(); paintWeather(); tick(); };
 setInterval(keepWeather, MINUTE);
+setInterval(paintTitle, 20000); // also in a tab that is not in front
 document.addEventListener("visibilitychange", keepWeather);
 setInterval(() => {
   if (document.hidden) return;

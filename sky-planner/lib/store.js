@@ -1,6 +1,9 @@
 // Everything the person writes is kept on this computer (chrome.storage.local),
 // one entry per section, so two open planners never overwrite each other's sections.
 import { guessCity } from "./cities.js";
+import { newFocus } from "./pomodoro.js";
+import { newTimes } from "./times.js";
+import { TINTS } from "./plan.js";
 
 const DEFAULTS = {
   settings: () => ({
@@ -31,17 +34,24 @@ const DEFAULTS = {
   albums: () => [],
   photosHidden: () => false,
   weather: () => null,
-  focus: () => ({ minutes: 25, endsAt: null, log: {} }),
+  focus: newFocus,
+  times: newTimes,
 };
 const KEYS = Object.keys(DEFAULTS);
+// What was saved by an earlier version, or loaded from its backup, knows nothing of the newer settings.
+const GROWN = ["settings", "focus", "times"];
+function whole(key, value) {
+  if (GROWN.includes(key)) return { ...DEFAULTS[key](), ...value };
+  if (key === "goals") return (value ?? []).map((goal, i) => (goal.tint === undefined ? { ...goal, tint: i % TINTS } : goal));
+  return value ?? DEFAULTS[key]();
+}
 
 export const state = {};
 const listeners = {};
 
 export async function load() {
   const saved = await chrome.storage.local.get(KEYS);
-  for (const key of KEYS) state[key] = saved[key] ?? DEFAULTS[key]();
-  state.settings = { ...DEFAULTS.settings(), ...saved.settings };
+  for (const key of KEYS) state[key] = whole(key, saved[key]);
   if (state.padTab === "todos") state.padTab = "tasks"; // to-dos now live under Tasks, as Anytime
   return state;
 }
@@ -53,19 +63,29 @@ function announce(changed) {
   for (const run of new Set(changed.flatMap((key) => listeners[key] ?? []))) run();
 }
 
+const written = {}; // what this page has saved and not yet heard back
 export function set(key, value) {
   state[key] = value;
+  written[key] = [...(written[key] ?? []).slice(-20), value];
   announce([key]);
   return chrome.storage.local.set({ [key]: value });
 }
+// Chrome gives saved objects back with their keys in another order, so they are compared by what is in them.
+function same(a, b) {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false;
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => same(a[key], b[key]));
+}
 
-// Changes made in another tab, the widget, or the background.
+// Changes made in another tab, the widget, or the background. Our own come back here too, and are left alone.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
   const changed = KEYS.filter((key) => {
     if (!(key in changes)) return false;
-    const next = changes[key].newValue ?? DEFAULTS[key]();
-    if (JSON.stringify(next) === JSON.stringify(state[key])) return false;
+    const next = whole(key, changes[key].newValue);
+    const own = (written[key] ?? []).findIndex((value) => same(value, next));
+    if (own >= 0) { written[key].splice(0, own + 1); return false; }
+    if (same(next, state[key])) return false;
     state[key] = next;
     return true;
   });

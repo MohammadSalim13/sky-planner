@@ -531,16 +531,30 @@ li:hover > .line .dots, :is(.line, .countdown) .dots:is(:focus-visible, [aria-ex
 .focus-body { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 14px; overflow-y: auto; scrollbar-width: none; }
 .focus-body .dial { margin: auto 0 4px; }
 .focus-body .week-chart { margin-top: auto; }
-.focus-task { max-width: 100%; text-align: center; font-size: var(--t-s); color: var(--ink-2); display: flex; align-items: center; gap: 4px; }
-.focus-task bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
-.dial { position: relative; container-type: inline-size; width: min(204px, 25vh); aspect-ratio: 1; display: grid; place-items: center; flex: none; }
+#focus-task { max-width: 100%; color: var(--ink-2); }
+#focus-task.chosen { color: var(--ink); }
+#focus-task svg { color: var(--ink-2); }
+#focus-task svg:last-child { width: 13px; height: 13px; stroke-width: 8; }
+.dial { position: relative; container-type: inline-size; width: min(204px, 20vh); aspect-ratio: 1; display: grid; place-items: center; flex: none; }
 .dial svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: none; rotate: -90deg; overflow: visible; }
 .dial circle { stroke: var(--well-2); stroke-width: 6; }
 .dial .left-over { stroke: url(#ice); stroke-linecap: round; opacity: 0; transition: opacity 300ms ease; filter: drop-shadow(0 0 5px var(--glow)); }
 .dial.running .left-over { opacity: 1; }
+.dial.paused .left-over { opacity: 0.5; filter: none; }
+.dial.paused time { color: var(--ink-2); }
+.resting .dial .left-over { stroke: var(--good); filter: none; }
+.rounds { position: absolute; bottom: 21%; display: flex; gap: 6px; }
+.rounds i { width: 7px; height: 7px; border-radius: 4px; background: var(--well-2); transition: width var(--spring), background var(--quick); }
+.rounds .full { background: var(--accent-ink); }
+.rounds .going { width: 16px; box-shadow: inset 0 0 0 1.5px var(--accent-ink); }
+.focus-keys { flex: none; width: 100%; direction: ltr; display: flex; align-items: center; gap: 10px; }
+.focus-keys .icon-button { width: 48px; height: 48px; background: var(--well); color: var(--ink); }
+.focus-keys .icon-button:hover { background: var(--well-2); }
+.focus-keys .icon-button:disabled { background: none; color: var(--ink-3); cursor: default; scale: none; }
+.focus-keys .button svg { width: 17px; height: 17px; }
 .dial time { font-size: 22cqi; font-weight: var(--thin); letter-spacing: -0.04em; font-variant-numeric: var(--nums); line-height: 1; }
 .focus-body .segments { width: 100%; flex: none; }
-.focus-body .button { width: 100%; min-height: 48px; border-radius: 24px; flex: none; }
+.focus-body .button { flex: 1; min-height: 48px; border-radius: 24px; }
 .week-chart { width: 100%; flex: none; }
 .week-chart ol { display: grid; grid-template-columns: repeat(7, 1fr); align-items: end; justify-items: center; height: 60px; margin: 8px 0 0; font-size: var(--t-xs); color: var(--ink-2); }
 .week-chart li { display: grid; justify-items: center; align-content: end; gap: 4px; height: 100%; }
@@ -637,6 +651,9 @@ li:hover > .line .dots, :is(.line, .countdown) .dots:is(:focus-visible, [aria-ex
 .sessions { display: flex; gap: 4px; align-items: center; height: 24px; margin-top: auto; font-size: var(--t-xs); color: var(--ink-2); }
 .sessions i { width: 16px; height: 6px; border-radius: 3px; background: var(--well-2); }
 .sessions .full { background: linear-gradient(to right, var(--fill-1), var(--fill-2)); }
+.live { width: 8px !important; height: 8px !important; border-radius: 4px !important; background: var(--alert) !important; animation: live 1.8s ease-in-out infinite; }
+@keyframes live { 50% { opacity: 0.35; } }
+.widget.resting .bar i { background: var(--good); }
 .sessions span { margin-inline-start: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .widget .bar { margin: auto 0 9px; }
 .ahead { height: 40px; }
@@ -701,17 +718,16 @@ li:hover > .line .dots, :is(.line, .countdown) .dots:is(:focus-visible, [aria-ex
 .picker .days button:disabled { color: var(--ink-3); cursor: default; background: none; }
 .picker .days { row-gap: 2px; }
 
-.task-card { width: 296px; max-width: none; padding: 18px; border-radius: 26px; display: grid; gap: 4px; }
-.task-card .when { font-size: var(--t-s); color: var(--accent-ink); font-weight: 500; }
-.task-card .when.over { color: var(--alert); }
-.task-card h2 { text-align: left; font-size: 19px; font-weight: 500; line-height: 1.35; letter-spacing: -0.012em; overflow-wrap: anywhere; }
-[dir="rtl"] .task-card h2 { text-align: right; }
-.task-card .big { font-size: 38px; font-weight: var(--thin); letter-spacing: -0.04em; line-height: 1.15; font-variant-numeric: var(--nums); }
-.task-card .button { width: 100%; margin-top: 12px; }
-.task-card .button.settled { background: var(--well-2); color: var(--accent-ink); }
-.task-card .row { margin-top: 8px; flex-wrap: nowrap; }
-.task-card .row .button { margin: 0; padding: 0 10px; }
 
+.tune-sheet { width: 336px; max-width: calc(100vw - 20px); padding: 8px 14px 8px 18px; }
+[dir="rtl"] .tune-sheet { padding: 8px 18px 8px 14px; }
+.tune-sheet hr { margin: 5px 0; }
+.tune { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; }
+.tune > span { flex: 1; min-width: 0; line-height: 1.35; }
+.tune .steps { gap: 2px; }
+.tune .step { min-width: 34px; height: 34px; padding: 0; font-size: var(--t-l); line-height: 1; }
+.tune .steps label { flex: none; min-width: 84px; }
+.tune .steps input { max-width: 3em; font-size: var(--t-m); }
 .time-sheet { width: 232px; padding: 12px; }
 .wheels { position: relative; display: flex; justify-content: center; gap: 2px; height: 190px; overflow: hidden; }
 .wheels::before { content: ""; position: absolute; inset: 76px 4px auto; height: 38px; border-radius: 13px; background: var(--well-2); box-shadow: inset 0 0 0 0.75px var(--line); }

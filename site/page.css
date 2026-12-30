@@ -22,6 +22,7 @@
   --cal: clamp(272px, 17.6vw, 316px);
   --page: clamp(20px, 5.2vw, 88px);
   --wide: 1240px;
+  --tall: max(100svh, 560px); /* the first screen of the page with pictures */
   --quick: 160ms cubic-bezier(0.2, 0.7, 0.3, 1);
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
 
@@ -78,19 +79,23 @@ kbd { display: inline-grid; place-items: center; min-width: 26px; height: 26px; 
 .head nav .main:hover { background: #b9e1ff; }
 
 /* ---------------- the page with pictures ---------------- */
-.stage { position: absolute; z-index: -1; inset: 0 0 auto; height: max(100svh, 560px); }
-.stage picture { display: contents; }
-.stage img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 62%; }
-.stage::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#0000 46%, rgb(10 16 22 / 0.62) 74%, var(--ground)); }
+/* Three pictures of the same minute, so the whole line stands above the words in a window of any shape. */
+.stage { position: absolute; z-index: -1; inset: 0 0 auto; height: var(--tall); background: url(pictures/sunrise.webp) 50% 60% / cover no-repeat; }
+@media (max-aspect-ratio: 1/1) { .stage { background-image: url(pictures/sunrise-mid.webp); background-position: 50% 0; } }
+@media (max-aspect-ratio: 5/8) { :root { --tall: max(100svh, 700px); } .stage { background-image: url(pictures/sunrise-tall.webp); } }
+/* The shade is measured from the bottom, as the words are, so they never stand on the bright mist. */
+.stage::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, var(--ground), rgb(10 16 22 / 0.72) 220px, rgb(10 16 22 / 0.50) 380px, #0000 600px); }
 .scene { max-width: calc(var(--wide) + 2 * var(--page)); margin-inline: auto; padding: clamp(56px, 8vw, 112px) var(--page) 0; }
 .words { display: grid; justify-items: start; gap: 20px; max-width: 700px; }
 .words p { color: var(--ink-2); font-size: clamp(17px, 1.25vw, 19px); }
 .words .actions { margin-top: 10px; }
-.hero { display: grid; align-items: end; min-height: max(100svh, 560px); padding-block: 96px clamp(32px, 6vh, 72px); }
-.cue { color: var(--ink-2); font-size: 16px; }
+.hero { display: grid; align-items: end; min-height: var(--tall); padding-block: 96px clamp(32px, 6vh, 72px); }
+.words .cue { color: var(--ink-2); font-size: 15px; }
 .still { margin-top: clamp(28px, 3.4vw, 48px); }
 .still img { width: 100%; border-radius: clamp(16px, 1.8vw, 26px); background: #18212c; }
-:root:not(.live) :is(.live-only, .cue) { display: none; }
+a.still { display: block; border-radius: clamp(16px, 1.8vw, 26px); transition: scale 420ms var(--ease); }
+a.still:hover { scale: 1.006; }
+:root:not(.live) .live-only { display: none; }
 .end { position: relative; display: grid; align-items: end; min-height: 86svh; max-width: none; padding-block: 96px clamp(40px, 8vh, 88px); isolation: isolate; }
 .end .words { width: 100%; max-width: var(--wide); margin-inline: auto; }
 .end .words h2 { max-width: 13em; font-size: clamp(38px, min(4.6vw, 8.4vh), 76px); }
@@ -100,6 +105,7 @@ kbd { display: inline-grid; place-items: center; min-width: 26px; height: 26px; 
 
 /* ---------------- the page with the planner on stage ---------------- */
 .live .stage, .live .planner { position: fixed; z-index: 0; inset: 0; width: 100%; height: 100%; border: 0; }
+.live .stage { background: url(pictures/dawn.webp) 50% 62% / cover no-repeat; }
 .live .stage::after { content: none; }
 .planner { color-scheme: dark; opacity: 0; transition: opacity 1100ms ease; }
 .planner.ready { opacity: 1; }
@@ -177,11 +183,16 @@ kbd { display: inline-grid; place-items: center; min-width: 26px; height: 26px; 
 .sheet > section + section { margin-top: clamp(96px, 11vw, 168px); }
 
 .install { scroll-margin-top: 56px; }
+.hand { display: none; gap: 14px; margin-top: 8px; padding: 22px 24px 24px; border-radius: 22px; background: rgb(255 255 255 / 0.72); box-shadow: inset 0 0 0 1px var(--line); }
+@media (hover: none) and (pointer: coarse) { .hand { display: grid; } }
+/* Each step has a row of its own, so on narrow screens the picture can stand right after the step it explains. */
 .how { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 13fr); column-gap: clamp(40px, 6vw, 96px); }
+.how .steps { display: contents; }
+.how .steps li { grid-column: 1; }
 .lead { display: grid; gap: 20px; margin-bottom: clamp(36px, 4.4vw, 64px); }
 .lead h2 { font-size: clamp(38px, 4.6vw, 72px); }
 .lead p { max-width: 54ch; font-size: clamp(17px, 1.4vw, 20px); }
-.steps { counter-reset: step; }
+.how { counter-reset: step; }
 .steps li { counter-increment: step; display: grid; grid-template-columns: 60px minmax(0, 1fr); row-gap: 6px; padding-block: 26px 28px; border-top: 1px solid var(--line); }
 .steps li::before { content: counter(step); grid-row: 1 / span 4; margin-top: -7px; font-size: 44px; font-weight: 260; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .steps li > * { grid-column: 2; }
@@ -190,7 +201,7 @@ kbd { display: inline-grid; place-items: center; min-width: 26px; height: 26px; 
 .copy code { padding: 13px 15px; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); user-select: all; }
 .copy .button { min-height: 42px; margin: 0; padding-inline: 18px; font-size: 15px; }
 .copy span { font-size: 15px; }
-.chrome { position: sticky; top: clamp(24px, 9vh, 96px); align-self: start; display: grid; gap: 14px; }
+.chrome { grid-area: 1 / 2 / span 5; position: sticky; top: max(32px, 50vh - 15vw); align-self: start; display: grid; gap: 14px; }
 .shot { position: relative; }
 .shot img { width: 100%; border-radius: 14px; box-shadow: 0 0 0 1px rgb(10 20 32 / 0.10), 0 24px 60px -24px rgb(16 34 62 / 0.42); }
 .spot { position: absolute; display: grid; place-items: center; width: 30px; height: 30px; margin: -15px; border-radius: 50%; background: var(--accent); color: #fff; font: 600 15px/1 Inter, sans-serif; box-shadow: 0 0 0 3px #fff, 0 6px 16px -4px rgb(8 40 100 / 0.5); }
@@ -199,11 +210,11 @@ kbd { display: inline-grid; place-items: center; min-width: 26px; height: 26px; 
 .chrome figcaption { max-width: 56ch; color: var(--ink-2); font-size: 15px; }
 .update { display: grid; gap: 8px; margin-top: clamp(20px, 2.6vw, 36px); padding-top: 26px; border-top: 1px solid var(--line); }
 
-.small { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: clamp(40px, 7vw, 120px); }
+.small { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); align-items: center; gap: clamp(36px, 5vw, 84px); }
 .small > div { display: grid; justify-items: start; gap: 20px; }
 .small p { max-width: 50ch; font-size: clamp(17px, 1.3vw, 19px); }
 .small kbd { margin-inline: 1px; vertical-align: 1px; }
-.small > img { width: clamp(264px, 26vw, 368px); border-radius: 30px; box-shadow: 0 0 0 1px rgb(10 20 32 / 0.10), 0 34px 80px -28px rgb(16 34 62 / 0.55); }
+.small img { width: 100%; border-radius: 18px; box-shadow: 0 0 0 1px rgb(10 20 32 / 0.10), 0 34px 80px -28px rgb(16 34 62 / 0.50); }
 
 .all h2 { margin-bottom: clamp(32px, 4vw, 56px); }
 .all dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 0 clamp(32px, 4.4vw, 72px); }
@@ -222,9 +233,9 @@ kbd { display: inline-grid; place-items: center; min-width: 26px; height: 26px; 
 
 @media (max-width: 900px) {
   .how, .private { grid-template-columns: minmax(0, 1fr); }
-  .chrome { position: static; grid-row: auto; margin-block: 8px 20px; }
-  .small { grid-template-columns: minmax(0, 1fr); justify-items: center; }
-  .small > div { justify-self: start; }
+  .chrome { position: static; grid-area: auto; order: 1; margin-block: 4px 30px; }
+  .steps li:last-child { order: 2; }
+  .small { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
   .far { display: none !important; }
@@ -241,7 +252,6 @@ kbd { display: inline-grid; place-items: center; min-width: 26px; height: 26px; 
   .live .head nav a { padding-inline: 9px; }
   .live .head nav .main { margin-inline-start: 3px; padding-inline: 14px; }
 }
-@media (max-height: 860px) { .live .cue { display: none; } }
 @media (max-height: 760px) {
   .live h1 { font-size: min(5vw, 6.8vh); }
   .live .try .keys { display: none; }

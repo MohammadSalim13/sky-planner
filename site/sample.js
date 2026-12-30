@@ -36,18 +36,19 @@ function timesFor({ sunrise, sunset }) {
 }
 
 // A clear winter day and the week around it, so opening the page asks no weather service.
-function weather(city, now, today) {
+// now: the moment the weather is for, which on the introduction page is the hour the sun has been moved to. at: when it was "loaded".
+export function weather({ city, sun, now, at = now }) {
   const start = new Date(now).setMinutes(0, 0, 0);
-  const warmth = (hour) => 5 + 5 * Math.cos(((hour - 15) / 24) * 2 * Math.PI);
-  const light = (hour) => hour >= 7 && hour < 17;
-  const hour = new Date(now).getHours();
+  const today = keyOf(new Date(now));
+  const hourOf = (ms) => new Date(ms).getHours() + new Date(ms).getMinutes() / 60;
+  const warmth = (ms) => 5 + 5 * Math.cos(((hourOf(ms) - 15) / 24) * 2 * Math.PI);
+  const light = (ms) => hourOf(ms) >= hourOf(sun.sunrise) && hourOf(ms) < hourOf(sun.sunset);
   return {
-    place: `${city.lat.toFixed(2)},${city.lng.toFixed(2)}`, at: now, air: 64,
-    now: { temp: warmth(hour), feels: warmth(hour) - 2, humidity: 41, wind: 9, code: 1, day: light(hour) },
+    place: `${city.lat.toFixed(2)},${city.lng.toFixed(2)}`, at, air: 64,
+    now: { temp: warmth(now), feels: warmth(now) - 2, humidity: 41, wind: 9, code: 1, day: light(now) },
     hours: Array.from({ length: 48 }, (_, i) => {
-      const at = start + i * HOUR;
-      const then = new Date(at).getHours();
-      return { at, temp: warmth(then), code: [0, 0, 1, 2][Math.floor(i / 5) % 4], day: light(then), chance: 5, amount: 0 };
+      const then = start + i * HOUR;
+      return { at: then, temp: warmth(then), code: [0, 0, 1, 2][Math.floor(i / 5) % 4], day: light(then), chance: 5, amount: 0 };
     }),
     days: [[10, 1, 1], [11, 2, 2], [9, 3, 61], [7, 0, 3], [8, -1, 0], [10, 0, 1]].map(([high, low, code], i) => ({ key: addDays(today, i), high, low, code })),
   };
@@ -84,7 +85,7 @@ export function sample({ now, city, sun, lang = "en", settings = {}, photos = []
     links: [["Gmail", "https://mail.google.com"], ["Calendar", "https://calendar.google.com"], ["GitHub", "https://github.com"], ["YouTube", "https://www.youtube.com"], ["Spotify", "https://open.spotify.com"], ["Maps", "https://www.google.com/maps"], ["Wikipedia", "https://www.wikipedia.org"], ["Translate", "https://translate.google.com"]]
       .map(([name, url], i) => ({ id: `link${i}`, name, url })),
     albums: photos.length ? [{ id: "album", type: "local", name: words.album, shown: true, items: photos }] : [],
-    weather: weather(city, now, today),
+    weather: weather({ city, sun, now }),
     hideDone: true, padTab: "tasks", photosHidden: false,
   };
 }

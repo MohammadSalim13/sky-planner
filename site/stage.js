@@ -33,7 +33,7 @@ const STYLE = `
 .no-line .sky { opacity: 0; visibility: hidden; }
 `;
 
-export async function lead({ backdrop, surfaces, showView, hideAll, arc }, { sun, day, setClock }) {
+export async function lead({ backdrop, surfaces, showView, hideAll, arc }, { sun, day, setClock, weatherAt }) {
   const { sunrise, sunset } = sun;
   const root = document.documentElement;
   const host = parent.skyPage;
@@ -47,7 +47,7 @@ export async function lead({ backdrop, surfaces, showView, hideAll, arc }, { sun
   const HOURS = {
     hero: [[0, start], [1, sunrise + long * 0.1]],
     day: [[0, sunrise + long * 0.1], [0.46, sunset - 110 * MINUTE], [0.78, sunset - 3 * MINUTE], [1, sunset + 18 * MINUTE]],
-    visitors: [[0, sunrise - 40 * MINUTE], [1, sunrise - 27 * MINUTE]],
+    visitors: [[0, sunrise - 22 * MINUTE], [1, sunrise - 10 * MINUTE]], // light enough for the wolf to stand out against the mist
     calendars: [[0, sunrise - 4 * MINUTE], [1, sunrise + 46 * MINUTE]],
     end: [[0, sunset + 36 * MINUTE], [1, sunset + 52 * MINUTE]],
   };
@@ -71,6 +71,16 @@ export async function lead({ backdrop, surfaces, showView, hideAll, arc }, { sun
     if (travelling || arc.dragging || !HOURS[scene]) return;
     stopPlaying();
     if (atOnce) backdrop.ahead.set(minutes(moment())); else backdrop.ahead.to(minutes(moment()), { response: 0.42, damping: 1 });
+    forecast();
+  }
+  // The weather belongs to the hour on show: warmer after noon, a moon after sunset.
+  let forecasted = "";
+  function forecast() {
+    const now = Date.now() + backdrop.ahead.target * MINUTE;
+    const stamp = `${world} ${Math.floor(now / (20 * MINUTE))} ${now >= sunrise && now < sunset}`;
+    if (stamp === forecasted) return;
+    forecasted = stamp;
+    set("weather", weatherAt(now));
   }
   // Letting go of the sun, or "Now", goes back to where the page is, not to the clock on the wall.
   const lookAt = backdrop.lookAt.bind(backdrop);
@@ -80,6 +90,7 @@ export async function lead({ backdrop, surfaces, showView, hideAll, arc }, { sun
     if (!HOURS[scene]) return drag(to);
     if (!arc.dragging) return follow();
     drag(to);
+    forecast();
     host.dragged?.(where(Date.now() + to * MINUTE));
   };
   // The spot on the page that belongs to a moment, for a sun that is being dragged.

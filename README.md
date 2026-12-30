@@ -24,17 +24,17 @@ All taken from version 3.2.0.
 
 | In Persian, with the Shamsi calendar | The small window on any website |
 | --- | --- |
-| ![The planner in Persian, laid out from right to left, at sunrise over the valley](site/pictures/persian.webp) | <img src="site/pictures/small.webp" width="260" alt="The small planner: the time and weather at the top, today's tasks and a row of sections"> |
+| ![The planner in Persian, laid out from right to left, at sunrise over the valley](site/pictures/persian.webp) | ![An article open in a browser, with the small planner floating over its right side](site/pictures/small.webp) |
 
 ## Install
 
 Sky Planner is not in the Chrome Web Store, so you load it from a folder. You need Chrome 123 or newer on a computer. The [introduction page](https://mohammadsalim13.github.io/sky-planner/#install) shows the same steps with a picture.
 
-1. On this page, click **Code**, then **Download ZIP**, and unzip it.
-2. Open the unzipped folder and move the `sky-planner` folder inside it somewhere permanent, such as Documents. Chrome runs the extension from there, so don't delete or move it later.
-3. Open `chrome://extensions` in Chrome.
+1. On this page, click **Code**, then **Download ZIP**, and unzip it. On Windows, right-click the ZIP and choose **Extract All**: double-clicking only shows what is in it.
+2. Open the unzipped folder, `sky-planner-main`, and move the `sky-planner` folder inside it somewhere permanent, such as Documents. Chrome runs the extension from there, so don't delete or move it later.
+3. Paste `chrome://extensions` into Chrome's address bar and press Enter.
 4. Turn on **Developer mode** (top right).
-5. Click **Load unpacked** and choose that `sky-planner` folder. It has `manifest.json` directly inside it.
+5. Click **Load unpacked** and choose the `sky-planner` folder you moved. It has `manifest.json` directly inside it.
 6. Open a new tab. If Chrome asks about the new tab page, choose to keep it.
 
 To see the toolbar icon, click the puzzle piece in Chrome's toolbar and pin **Sky Planner**.
@@ -42,7 +42,7 @@ To see the toolbar icon, click the puzzle piece in Chrome's toolbar and pin **Sk
 ## Update
 
 1. In the planner, open Settings and click **Save a backup**. It does not include photos you added from your computer.
-2. Replace the files in your `sky-planner` folder with the new ones. Keep the folder in the same place.
+2. Download the new ZIP, unzip it, and copy the new files over the old ones in your `sky-planner` folder. Keep the folder in the same place.
 3. Open `chrome://extensions` and click the reload arrow on Sky Planner.
 
 Don't click **Remove** to update it. That deletes your tasks, notes and photos.

@@ -102,18 +102,30 @@ addEventListener("focusin", ({ target }) => {
 });
 for (const button of document.querySelectorAll("[data-call]")) button.addEventListener("click", () => tour?.summon(button.dataset.call));
 
-// ================= Copying Chrome's address =================
-let forget = 0;
+// ================= Copying Chrome's address, and sending this page to a computer =================
+const forget = new Map();
+function say(id, text) {
+  $(id).textContent = text;
+  clearTimeout(forget.get(id));
+  forget.set(id, setTimeout(() => { $(id).textContent = ""; }, 6000));
+}
 $("copy").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText($("address").textContent);
-    $("copied").textContent = "Copied. Now paste it in the address bar.";
+    say("copied", "Copied. Now paste it in the address bar.");
   } catch {
     getSelection().selectAllChildren($("address"));
-    $("copied").textContent = "Your browser didn’t allow it. The address is selected, so copy it yourself.";
+    say("copied", "Your browser didn’t allow it. The address is selected, so copy it yourself.");
   }
-  clearTimeout(forget);
-  forget = setTimeout(() => { $("copied").textContent = ""; }, 6000);
+});
+const home = new URL("./#install", document.baseURI).href;
+if (!navigator.share) $("send").textContent = "Copy the link";
+$("send").addEventListener("click", async () => {
+  try {
+    if (navigator.share) return await navigator.share({ title: document.title, url: home });
+    await navigator.clipboard.writeText(home);
+    say("sent", "Copied. Paste it in a message to yourself.");
+  } catch (error) { if (error.name !== "AbortError") say("sent", "Your browser didn’t allow it. Copy the address of this page instead."); }
 });
 
 // ================= The small planner, opened here as the extension opens it over any website =================

@@ -2,7 +2,7 @@
 // calls, so the few the planner makes are answered here. Its data lives in memory: reload, and the made-up day starts fresh.
 import { guessCity } from "../sky-planner/lib/cities.js";
 import { sunTimes } from "../sky-planner/lib/sun.js";
-import { sample } from "./sample.js";
+import { sample, weather } from "./sample.js";
 
 const MINUTE = 60000;
 const staged = location.hash === "#stage"; // shown inside the introduction page, which then moves the sun
@@ -75,5 +75,5 @@ try {
 await import("../sky-planner/app/main.js");
 if (staged) {
   try { localStorage.removeItem("sky:gl"); } catch { /* the same */ }
-  if (globalThis.skyPlanner) (await import("./stage.js")).lead(globalThis.skyPlanner, { sun, day, setClock });
+  if (globalThis.skyPlanner) (await import("./stage.js")).lead(globalThis.skyPlanner, { sun, day, setClock, weatherAt: (now) => weather({ city, sun, now, at: Date.now() }) });
 }

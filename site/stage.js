@@ -81,7 +81,16 @@ export async function lead({ backdrop, surfaces, showView, hideAll, arc }, { sun
     if (stamp === forecasted) return;
     forecasted = stamp;
     set("weather", weatherAt(now));
+    light();
   }
+  // The planner itself draws a sun or a moon by its own clock, which stands still here while the page moves the sun.
+  function light() {
+    if (!HOURS[scene]) return;
+    const now = Date.now() + backdrop.ahead.target * MINUTE;
+    const [is, isn] = now >= sunrise && now < sunset ? ["day", "night"] : ["night", "day"];
+    for (const use of document.querySelectorAll("#weather-now use, .weather-big use")) use.setAttribute("href", use.getAttribute("href").replace(`-${isn}`, `-${is}`));
+  }
+  for (const id of ["weather-now", "view-weather"]) new MutationObserver(light).observe($(id), { childList: true });
   // Letting go of the sun, or "Now", goes back to where the page is, not to the clock on the wall.
   const lookAt = backdrop.lookAt.bind(backdrop);
   backdrop.lookAt = (ms) => lookAt(ms ?? (HOURS[scene] ? moment() : null));

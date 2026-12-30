@@ -12,13 +12,15 @@ Sky Planner has no account, no ads and no tracking. Its makers receive no data.
 
 As with any request, these services can see your IP address.
 
+The Ghamari calendar and the azan times are worked out on your computer, and nothing is sent for them.
+
 **Permissions**
 
 | Permission | Why |
 | --- | --- |
 | `activeTab`, `scripting` | Show the small window on the page when you click the icon |
 | `storage`, `unlimitedStorage` | Keep your planner and photos |
-| `alarms`, `notifications` | Reminders and the focus timer |
+| `alarms`, `notifications` | Reminders, the focus timer and, if you ask for it, the azan |
 | `favicon` | Icons of your shortcuts |
 | `geolocation` | Only when you click "Use my location" |
 | `search` | Use your own search engine |

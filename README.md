@@ -9,7 +9,9 @@ A planner for every new Chrome tab, on a landscape that follows your real sunris
 ## What it does
 
 - Draws the day as the sun's own path, from the real sunrise to the real sunset in your city, with your tasks along it
-- Shamsi and Gregorian calendars, in English and Persian
+- Shows the real weather of your city in the picture: sun, clouds, fog, rain, snow, wind and storms, and the air pollution over the city
+- Shamsi and Gregorian calendars, in English and Persian, with a small window for every day
+- A Ghamari calendar with religious days and azan times, for those who switch it on
 - A board with four columns, backlog, to do, in progress and done, where goals move forward as their tasks get done
 - Due dates, a record of the time each task took, and a Pomodoro timer with short and long breaks
 - Notes, habits and countdowns
@@ -29,6 +31,10 @@ A planner for every new Chrome tab, on a landscape that follows your real sunris
 | In Persian, with the Shamsi calendar | The small window on any website |
 | --- | --- |
 | ![The planner in Persian, laid out from right to left, at sunrise over the valley](site/pictures/persian.webp) | ![An article open in a browser, with the small planner floating over its right side](site/pictures/small.webp) |
+
+| Snow over the valley, with the Ghamari calendar and azan times | A day opened in the calendar, on a rainy afternoon |
+| --- | --- |
+| ![The planner in Persian at dusk while snow falls on a fortress in the mountains, with today's azan times under the clock](site/pictures/snow.webp) | ![The planner in heavy rain over the lake, with a small window above the calendar that lists the holiday, the countdown and the tasks of one day](site/pictures/rain.webp) |
 
 ## Install
 
@@ -63,6 +69,9 @@ Don't click **Remove** to update it. That deletes your tasks, notes and photos.
 - **Record time:** press the record button on a card and press stop when you are done. The Time page of the planner shows the last seven days and lets you correct every entry.
 - **Focus:** open Focus, choose a task and press Start. Breaks follow on their own if you want, and you can change every length there.
 - **Add photos:** click **Add photos**, then choose pictures from your computer or paste the link of a shared Google Photos album.
+- **See one day:** press it in the calendar. A small window shows its holidays, countdowns, goals and tasks, and you can add a task there. Press the day again, or `Esc`, to close it.
+- **Weather in the background:** it follows the forecast for your city, also when you drag the sun to another hour. To turn it off, open Settings and switch off **Show the real weather**. **Show air pollution over the city** has its own switch and only changes the City background.
+- **Ghamari calendar and azan times:** off until you switch them on in Settings, under Dates and time. The months follow Iran's official calendar for cities in Iran and Umm al-Qura for other places. There you can also move the date by a day, choose how the azan times are worked out, and ask for a notification.
 - **Hide the day line:** open Settings, go to Look and turn off **Day line with sunrise and sunset**. It is on by default.
 
 | Key | What it does |

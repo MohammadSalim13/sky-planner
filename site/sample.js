@@ -9,8 +9,11 @@ const WORDS = {
     tasks: ["Invoice for Nasrin", "Call the print shop", "Spring catalogue", "Walk with Dara", "Dinner at Maman’s", "Pack for the train"],
     tomorrow: "Dentist",
     todos: ["Renew the car insurance", "Book train tickets to Isfahan", "Water the lemon tree"],
+    later: ["Send the catalogue to print", "Coffee with Sina", "Change the winter tyres", "Pay the electricity bill", "Nasrin’s birthday"],
     notes: ["Gifts for Sara\nA good umbrella, the blue notebook, pistachio gaz", "At the printer\nMatte paper, 300 copies, ready before Nowruz"],
-    goals: ["Read 24 books", "Save for a bicycle", "Walk 500 km"],
+    goals: ["Open the online shop", "Read 24 books", "Save for a bicycle", "Walk 500 km"],
+    shop: { done: ["Choose a name", "Buy the domain", "Photograph the first ten products"], todo: ["Write the delivery page", "Test paying with a card"], backlog: ["A thank-you card in every parcel", "Ask Nasrin about gift wrapping"] },
+    reading: "Finish “The Little Prince”",
     habits: ["Walk 30 minutes", "Learn 10 words", "No phone in bed"],
     trip: "Trip to Shiraz", album: "Mountains",
   },
@@ -18,8 +21,11 @@ const WORDS = {
     tasks: ["فاکتور نسرین", "تماس با چاپخانه", "کاتالوگ بهار", "پیاده‌روی با دارا", "شام خانهٔ مامان", "بستن چمدان"],
     tomorrow: "دندان‌پزشک",
     todos: ["تمدید بیمهٔ ماشین", "خرید بلیت قطار اصفهان", "آب دادن به درخت لیمو"],
+    later: ["فرستادن کاتالوگ به چاپخانه", "قهوه با سینا", "عوض کردن لاستیک‌های زمستانی", "پرداخت قبض برق", "تولد نسرین"],
     notes: ["هدیه برای سارا\nیک چتر خوب، دفتر آبی، گز پسته‌ای", "کار چاپخانه\nکاغذ مات، ۳۰۰ نسخه، آماده پیش از نوروز"],
-    goals: ["خواندن ۲۴ کتاب", "پس‌انداز برای دوچرخه", "۵۰۰ کیلومتر پیاده‌روی"],
+    goals: ["راه انداختن فروشگاه آنلاین", "خواندن ۲۴ کتاب", "پس‌انداز برای دوچرخه", "۵۰۰ کیلومتر پیاده‌روی"],
+    shop: { done: ["انتخاب اسم", "خرید دامنه", "عکاسی از ده محصول اول"], todo: ["نوشتن صفحهٔ ارسال", "آزمایش پرداخت با کارت"], backlog: ["کارت تشکر داخل هر بسته", "پرسیدن از نسرین دربارهٔ کادوپیچی"] },
+    reading: "تمام کردن «شازده کوچولو»",
     habits: ["۳۰ دقیقه پیاده‌روی", "یاد گرفتن ۱۰ واژه", "بدون گوشی در تخت"],
     trip: "سفر به شیراز", album: "کوه‌ها",
   },
@@ -34,6 +40,12 @@ function timesFor({ sunrise, sunset }) {
   const last = new Date(sunset).setHours(23, 40, 0, 0);
   return [sunrise + day * 0.18, sunrise + day * 0.44, sunrise + day * 0.69, sunset - 40 * MINUTE, Math.min(sunset + 130 * MINUTE, last - 100 * MINUTE), Math.min(sunset + 345 * MINUTE, last)].map((ms) => clock(tidy(ms)));
 }
+
+// What was worked on in the last days: [days ago, from, to, which task, whether with the focus timer].
+const WORK = [
+  [6, "09:20", "10:35", "shop0"], [5, "10:05", "11:50", "shop1"], [5, "21:10", "21:50", "read", true], [4, "09:15", "10:05", "shop2", true], [4, "10:12", "11:02", "shop2", true], [4, "14:30", "16:10", "shop2"],
+  [3, "11:00", "11:45", "task0"], [2, "09:05", "09:55", "task2", true], [2, "10:02", "10:52", "task2", true], [2, "21:00", "21:45", "read"], [1, "09:10", "10:50", "task2"], [1, "11:05", "11:55", "task2", true], [1, "15:20", "16:35", "task0"], [0, "08:20", "08:45", "task2", true], [0, "08:50", "09:15", "task2", true],
+];
 
 // A clear winter day and the week around it, so opening the page asks no weather service.
 // now: the moment the weather is for, which on the introduction page is the hour the sun has been moved to. at: when it was "loaded".
@@ -61,19 +73,35 @@ export function sample({ now, city, sun, lang = "en", settings = {}, photos = []
   const times = timesFor(sun);
   const run = (days, gaps = []) => Object.fromEntries([...Array(days).keys()].filter((i) => !gaps.includes(i)).map((i) => [addDays(today, -i), true]));
   const saturday = addDays(today, -((weekday(today) + 1) % 7));
+  const ago = (days, time) => new Date(`${addDays(today, -days)}T${time}`).getTime();
+  // The goal of the shop is measured by its tasks: some done, some waiting, some only ideas for now.
+  const shop = [
+    ...words.shop.done.map((text, i) => ({ id: `shop${i}`, text, date: addDays(today, i - 6), time: null, star: false, done: true, doneAt: ago(6 - i, "17:30"), goal: "goal0" })),
+    ...words.shop.todo.map((text, i) => ({ id: `shop${i + 3}`, text, date: addDays(today, i * 5 + 2), time: null, star: false, done: false, goal: "goal0" })),
+  ];
+  const all = [
+    ...words.tasks.map((text, i) => ({ id: `task${i}`, text, date: today, time: times[i], star: i === 2, done: times[i] < clock(now), ...(times[i] < clock(now) ? { doneAt: ago(0, times[i]) } : i === 2 ? { status: "doing" } : {}), ...(i === 1 || i === 2 ? { goal: "goal0" } : {}) })),
+    ...shop, { id: "read", text: words.reading, date: addDays(today, 1), time: "21:00", star: false, done: false, status: "doing", goal: "goal1" },
+  ];
+  const log = WORK.map(([days, from, to, task, focus], i) => ({ id: `work${i}`, task, text: all.find((entry) => entry.id === task).text, goal: all.find((entry) => entry.id === task).goal ?? null, from: ago(days, from), to: ago(days, to), ...(focus ? { focus } : {}) })).filter((entry) => entry.to < now);
   return {
     settings: { calendar: lang === "fa" ? "shamsi" : "gregorian", script: "fa", clock24: true, city, lang, newtab: true, motion: true, reminders: false, scene: "lake", theme: "dark", glass: 0.5, slideEvery: 30, ...settings },
     tasks: [
-      ...words.tasks.map((text, i) => ({ id: `task${i}`, text, date: today, time: times[i], star: i === 2, done: times[i] < clock(now) })),
+      ...all,
       { id: "next", text: words.tomorrow, date: addDays(today, 1), time: "10:00", star: false, done: false },
-      ...[3, 5, 6, 9, 12].map((n) => ({ id: `later${n}`, text: words.todos[n % 3], date: addDays(today, n), time: n % 2 ? "12:00" : null, star: n === 9, done: false })),
+      ...[3, 5, 6, 9, 12].map((n, i) => ({ id: `later${n}`, text: words.later[i], date: addDays(today, n), time: n % 2 ? "12:00" : null, star: n === 9, done: false })),
     ],
-    todos: words.todos.map((text, i) => ({ id: `todo${i}`, text, done: i === 2 })),
+    todos: [
+      ...words.todos.map((text, i) => ({ id: `todo${i}`, text, done: i === 2 })),
+      ...words.shop.backlog.map((text, i) => ({ id: `idea${i}`, text, done: false, status: "backlog", goal: "goal0" })),
+    ],
+    times: { on: null, log },
     notes: words.notes.map((text, i) => ({ id: `note${i}`, text, at: now - (i * 26 + 1) * HOUR })),
     goals: [
-      { id: "goal0", name: words.goals[0], target: 24, current: 17, by: addDays(today, 80) },
-      { id: "goal1", name: words.goals[1], target: 120000000, current: 78000000, by: addDays(today, 140) },
-      { id: "goal2", name: words.goals[2], target: 500, current: 312, by: null },
+      { id: "goal0", name: words.goals[0], target: null, current: 0, by: addDays(today, 45), tint: 2 },
+      { id: "goal1", name: words.goals[1], target: 24, current: 17, by: addDays(today, 80), tint: 0 },
+      { id: "goal2", name: words.goals[2], target: 120000000, current: 78000000, by: addDays(today, 140), tint: 4 },
+      { id: "goal3", name: words.goals[3], target: 500, current: 312, by: null, tint: 3 },
     ],
     habits: [
       { id: "habit0", name: words.habits[0], days: run(12) },

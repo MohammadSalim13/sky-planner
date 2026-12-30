@@ -210,6 +210,13 @@ a.still:hover { scale: 1.006; }
 .chrome figcaption { max-width: 56ch; color: var(--ink-2); font-size: 15px; }
 .update { display: grid; gap: 8px; margin-top: clamp(20px, 2.6vw, 36px); padding-top: 26px; border-top: 1px solid var(--line); }
 
+.plan { display: grid; gap: clamp(32px, 4vw, 60px); }
+.plan > div { display: grid; gap: 20px; }
+.plan p { max-width: 58ch; font-size: clamp(17px, 1.3vw, 19px); }
+/* The picture is cut exactly around the planner's sheet, so it gets the sheet's own round corners: 30 of 1320 by 852. */
+.plan img { width: 100%; border-radius: 2.27% / 3.52%; box-shadow: 0 0 0 1px rgb(10 20 32 / 0.10), 0 34px 80px -28px rgb(16 34 62 / 0.50); }
+@media (max-width: 700px) { .plan img { border-radius: 7.28% / 5.77%; } }
+
 .small { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); align-items: center; gap: clamp(36px, 5vw, 84px); }
 .small > div { display: grid; justify-items: start; gap: 20px; }
 .small p { max-width: 50ch; font-size: clamp(17px, 1.3vw, 19px); }

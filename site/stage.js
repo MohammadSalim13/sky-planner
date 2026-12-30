@@ -169,6 +169,7 @@ export async function lead({ backdrop, surfaces, showView, hideAll, arc }, { sun
     scene = name;
     chosen = null;
     if (backdrop.showing) hideAll(false);
+    for (const sheet of document.querySelectorAll("dialog[open]")) sheet.close(); // the board or the settings, left open by someone who read on
     if (backdrop.visitors) backdrop.visitors.guest = null;
     PLACES.lake.stand = world === "real" || name === "try" ? stand : null;
     if (world !== look.world) { show({ panels: [] }); await wait(260); if (stale()) return; await change(look.world, look.place); if (stale()) return; }
@@ -293,11 +294,14 @@ export async function lead({ backdrop, surfaces, showView, hideAll, arc }, { sun
   // The planner's keys would fight with the page while it leads. Typing still works, and Space reads on as on any page.
   addEventListener("keydown", (event) => {
     if (event.metaKey || event.ctrlKey || event.altKey || event.target.closest?.("input, textarea, select, dialog")) return;
-    if (scene !== "try" && /^(Slash|Key[TNHB]|Digit[1-6])$/.test(event.code)) event.stopImmediatePropagation();
+    if (scene !== "try" && /^(Slash|Key[TNHBP]|Digit[1-6])$/.test(event.code)) event.stopImmediatePropagation();
     if (event.code !== "Space" || event.target.closest?.("a, button, summary, [tabindex]")) return;
     event.preventDefault();
     parent.scrollBy({ top: innerHeight * (event.shiftKey ? -0.9 : 0.9), behavior: "smooth" });
   }, true);
+  // The board is as wide as the page, so the page's words step aside while it is open.
+  const board = document.getElementById("planner");
+  new MutationObserver(() => host.hushed?.(board.open)).observe(board, { attributeFilter: ["open"] });
   // "Hide everything" clears the page's own words too.
   new MutationObserver(() => {
     const hiding = document.body.classList.contains("hiding");

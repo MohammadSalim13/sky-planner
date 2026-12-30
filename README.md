@@ -10,13 +10,17 @@ A planner for every new Chrome tab, on a landscape that follows your real sunris
 
 - Draws the day as the sun's own path, from the real sunrise to the real sunset in your city, with your tasks along it
 - Shamsi and Gregorian calendars, in English and Persian
-- Tasks, notes, goals, habits, a focus timer and countdowns
+- A board with four columns, backlog, to do, in progress and done, where goals move forward as their tasks get done
+- Due dates, a record of the time each task took, and a Pomodoro timer with short and long breaks
+- Notes, habits and countdowns
 - Weather, your own shortcuts, and photos from your computer or a shared Google Photos album
 - Three backgrounds: a lake, a city and an old valley
 
 ## Pictures
 
-All taken from version 3.2.0.
+| The planner board, with one goal and its tasks | The time record |
+| --- | --- |
+| ![A goal called Open the online shop with 3 of 9 tasks done, and cards in four columns: Backlog, To do, In progress and Done](site/pictures/board.webp) | ![Bars for the last seven days, the time by goal, and a line for every recorded stretch of work](site/pictures/time.webp) |
 
 | The city at night | The valley before sunrise |
 | --- | --- |
@@ -54,6 +58,9 @@ Don't click **Remove** to update it. That deletes your tasks, notes and photos.
 - **Full planner:** open a new tab.
 - **Small window on any website:** click the toolbar icon. Click it again to close.
 - **Add a task:** type it with its day and time, such as `Call Sara tomorrow 17:00` or `فردا ساعت ۵ عصر دندانپزشک`, and press Enter.
+- **Plan with goals:** press `P` or the round button beside Tasks and Notes. Make a goal, add its tasks, and drag them from one column to the next. Click a card to change its due date, goal or column.
+- **Record time:** press the record button on a card and press stop when you are done. The Time page of the planner shows the last seven days and lets you correct every entry.
+- **Focus:** open Focus, choose a task and press Start. Breaks follow on their own if you want, and you can change every length there.
 - **Add photos:** click **Add photos**, then choose pictures from your computer or paste the link of a shared Google Photos album.
 - **Hide the day line:** open Settings, go to Look and turn off **Day line with sunrise and sunset**. It is on by default.
 
@@ -61,6 +68,8 @@ Don't click **Remove** to update it. That deletes your tasks, notes and photos.
 | --- | --- |
 | `T` | New task |
 | `N` | New note |
+| `P` | Planner board |
+| `Shift` with `←` or `→` | Move the chosen card to the next column |
 | `/` | Search |
 | `B` | Next background |
 | `H` | Hide everything |

@@ -1,0 +1,248 @@
+/* The introduction page. Letters and colours are the planner's own: its dark glass theme over the landscape, its light one on
+   the sheet you read. html.live is set where the planner itself runs as the page's stage; everything else is the page with pictures. */
+@font-face { font-family: Inter; font-weight: 100 900; font-display: swap; src: url(../sky-planner/fonts/inter-latin.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-200B, U+200E-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: Vazirmatn; font-weight: 100 900; font-display: swap; ascent-override: 106%; descent-override: 44%; line-gap-override: 0%; src: url(../sky-planner/fonts/vazirmatn-arabic-wght-normal.woff2) format("woff2"); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200D, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+
+:root {
+  color-scheme: dark;
+  --ink: #f4f8fc;
+  --ink-2: #d3dce6;
+  --line: rgb(255 255 255 / 0.16);
+  --accent: #9ad4ff;
+  --on-accent: #07141f;
+  --link: #a9dbff;
+  --glass: rgb(20 27 38 / 0.62);
+  --glass-edge: rgb(255 255 255 / 0.17);
+  --mark: rgb(154 212 255 / 0.32);
+  --ground: #0a1016;
+
+  /* The planner's own measures, so the words line up with its clock and keep clear of its panels. */
+  --edge: clamp(14px, 1.45vw, 28px);
+  --col: clamp(332px, 21.6vw, 396px);
+  --cal: clamp(272px, 17.6vw, 316px);
+  --page: clamp(20px, 5.2vw, 88px);
+  --wide: 1240px;
+  --quick: 160ms cubic-bezier(0.2, 0.7, 0.3, 1);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 17px/1.55 Inter, Vazirmatn, system-ui, sans-serif;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-size-adjust: 100%;
+  scrollbar-color: rgb(154 212 255 / 0.45) #0d151d;
+}
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+
+*, ::before, ::after { box-sizing: border-box; }
+body, h1, h2, h3, p, ol, ul, dl, dd, figure { margin: 0; }
+ol, ul { padding: 0; list-style: none; }
+img, picture { display: block; max-width: 100%; height: auto; }
+::selection { background: var(--mark); }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; border-radius: 6px; }
+main:focus, section:focus { outline: 0; }
+
+h1, h2 { font-weight: 260; letter-spacing: -0.034em; line-height: 1.05; text-wrap: balance; }
+h1 { font-size: clamp(42px, min(5vw, 8.6vh), 96px); }
+h2 { font-size: clamp(32px, min(3.7vw, 6.6vh), 68px); }
+h3 { font-size: 19px; font-weight: 560; letter-spacing: -0.012em; line-height: 1.3; }
+p { max-width: 68ch; text-wrap: pretty; }
+a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 0.2em; transition: color var(--quick); }
+a:hover { color: var(--ink); }
+code { font: 500 0.92em/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: nowrap; }
+kbd { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 7px; font: 500 14px/1 Inter, sans-serif; box-shadow: inset 0 0 0 1px var(--glass-edge); }
+
+.button { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 24px; border: 0; border-radius: 24px; background: var(--accent); color: var(--on-accent); font: 560 16px/1 Inter, Vazirmatn, sans-serif; letter-spacing: -0.006em; text-decoration: none; white-space: nowrap; cursor: pointer; touch-action: manipulation; transition: background var(--quick), box-shadow var(--quick), translate var(--quick); }
+.button:hover { background: #b9e1ff; color: var(--on-accent); }
+.button:active { translate: 0 1px; }
+.button:focus-visible { border-radius: 24px; }
+.button.quiet { background: var(--glass); color: var(--ink); box-shadow: inset 0 0 0 1px var(--glass-edge); }
+.button.quiet:hover { background: rgb(38 49 66 / 0.82); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.keys { display: flex; flex-wrap: wrap; gap: 12px 26px; }
+.keys li { display: flex; align-items: center; gap: 9px; }
+.skip { position: fixed; z-index: 9; top: 12px; left: 12px; padding: 14px 20px; border-radius: 24px; background: var(--ink); color: #0a1420; font-weight: 560; translate: 0 -90px; }
+.skip:hover { color: #0a1420; }
+.skip:focus { translate: none; }
+
+/* ---------------- the top of the page ---------------- */
+.head { position: absolute; z-index: 2; inset: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px max(var(--page), (100% - var(--wide)) / 2); }
+.name { display: flex; align-items: center; gap: 10px; color: var(--ink); font-weight: 560; letter-spacing: -0.012em; text-decoration: none; white-space: nowrap; }
+.name img { border-radius: 7px; }
+.head nav { display: flex; align-items: center; gap: 4px; }
+.head nav a { display: grid; place-items: center; min-height: 36px; padding: 0 13px; border-radius: 18px; color: var(--ink); font-size: 15px; font-weight: 500; text-decoration: none; white-space: nowrap; transition: background var(--quick); }
+.head nav a:hover { background: rgb(255 255 255 / 0.15); }
+.head nav .main { margin-inline-start: 6px; padding: 0 17px; background: var(--accent); color: var(--on-accent); font-weight: 560; }
+.head nav .main:hover { background: #b9e1ff; }
+
+/* ---------------- the page with pictures ---------------- */
+.stage { position: absolute; z-index: -1; inset: 0 0 auto; height: max(100svh, 560px); }
+.stage picture { display: contents; }
+.stage img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 62%; }
+.stage::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#0000 46%, rgb(10 16 22 / 0.62) 74%, var(--ground)); }
+.scene { max-width: calc(var(--wide) + 2 * var(--page)); margin-inline: auto; padding: clamp(56px, 8vw, 112px) var(--page) 0; }
+.words { display: grid; justify-items: start; gap: 20px; max-width: 700px; }
+.words p { color: var(--ink-2); font-size: clamp(17px, 1.25vw, 19px); }
+.words .actions { margin-top: 10px; }
+.hero { display: grid; align-items: end; min-height: max(100svh, 560px); padding-block: 96px clamp(32px, 6vh, 72px); }
+.cue { color: var(--ink-2); font-size: 16px; }
+.still { margin-top: clamp(28px, 3.4vw, 48px); }
+.still img { width: 100%; border-radius: clamp(16px, 1.8vw, 26px); background: #18212c; }
+:root:not(.live) :is(.live-only, .cue) { display: none; }
+.end { position: relative; display: grid; align-items: end; min-height: 86svh; max-width: none; padding-block: 96px clamp(40px, 8vh, 88px); isolation: isolate; }
+.end .words { width: 100%; max-width: var(--wide); margin-inline: auto; }
+.end .words h2 { max-width: 13em; font-size: clamp(38px, min(4.6vw, 8.4vh), 76px); }
+.end .still { position: absolute; z-index: -1; inset: 0; margin: 0; }
+.end .still img { width: 100%; height: 100%; border-radius: 0; object-fit: cover; object-position: 50% 70%; }
+.try { padding-block-end: clamp(72px, 10vw, 136px); }
+
+/* ---------------- the page with the planner on stage ---------------- */
+.live .stage, .live .planner { position: fixed; z-index: 0; inset: 0; width: 100%; height: 100%; border: 0; }
+.live .stage::after { content: none; }
+.planner { color-scheme: dark; opacity: 0; transition: opacity 1100ms ease; }
+.planner.ready { opacity: 1; }
+.live :is(.still, .still-only) { display: none; }
+.live .scene { max-width: none; padding: 0; }
+.live .hero { height: 150vh; min-height: 0; }
+.live [data-scene="day"] { height: 330vh; }
+.live [data-scene="places"] { height: 230vh; }
+.live [data-scene="visitors"] { height: 170vh; }
+.live [data-scene="calendars"] { height: 180vh; }
+.live .try { height: 170vh; }
+.live .end { height: 125vh; min-height: 0; }
+
+/* The page's own links stand in the glass of the planner's search bar. */
+.live .head { position: fixed; inset: var(--edge) auto auto 50%; width: clamp(340px, 27vw, 520px); height: 52px; padding: 0 8px 0 14px; translate: -50% 0; }
+.live .head nav { gap: 0; }
+.live .head nav a { padding-inline: 11px; font-size: 14.5px; }
+.live .head nav .main { padding-inline: 16px; }
+.live .name { font-size: 15px; }
+.live .name img { width: 24px; height: 24px; }
+.live .name, .live .head nav { transition: opacity 320ms ease; }
+
+/* The words of the scene being read. They stand on the ground, where the planner's lower left panels would be. */
+.live .words { --ink-2: #e6edf5; position: fixed; z-index: 1; left: var(--edge); bottom: var(--edge); width: clamp(500px, 43vw, 760px); max-width: none; gap: clamp(12px, 2vh, 20px); pointer-events: none; opacity: 0; translate: 0 14px; transition: opacity 260ms ease, translate 260ms ease; }
+.live .words p { max-width: 50ch; font-size: clamp(16px, 1.22vw, 22px); }
+/* The dark behind them ends inside its own box, so it has no edge, and it stays clear of the clock and the panels. */
+.live .words::before { --dark: rgb(6 11 16 / 0.80), rgb(6 11 16 / 0.66) 34%, rgb(6 11 16 / 0.36) 62%, rgb(6 11 16 / 0.11) 84%, #0000; content: ""; position: absolute; z-index: -1; left: calc(-1 * var(--edge)); bottom: calc(-1 * var(--edge) - 14px); width: 74vw; height: 78vh; background: radial-gradient(100% 100% at 0% 100%, var(--dark)); pointer-events: none; }
+.live .on > .words { opacity: 1; translate: none; transition: opacity 620ms 260ms ease, translate 900ms 260ms var(--ease); }
+.live .on > .words :is(a, button) { pointer-events: auto; }
+.live .visitors .words::before { width: 58vw; height: 72vh; }
+.live .visitors .actions { width: max-content; max-width: 56vw; }
+.live .places .words { top: 128px; bottom: auto; width: clamp(312px, 28vw, 460px); }
+.live .places .words::before { top: -62px; bottom: auto; width: calc(100% + 280px); height: calc(100% + 190px); background: radial-gradient(100% 50% at 0% 50%, var(--dark)); }
+.live .calendars .words { left: calc(var(--edge) + var(--col) + 20px); right: calc(var(--edge) + var(--cal) + 20px); width: auto; justify-items: center; text-align: center; }
+.live .calendars .words::before { left: 0; width: 100%; height: 62vh; background: radial-gradient(50% 100% at 50% 100%, var(--dark)); }
+
+/* While the planner is yours to try, the page keeps to a corner under the clock. */
+.live .try .words { top: calc(var(--edge) + 52px + 44px); bottom: auto; width: clamp(272px, 22vw, 360px); gap: 14px; }
+.live .try .words h2 { font-size: clamp(26px, 2.2vw, 36px); }
+.live .try .words p, .live .try .keys { font-size: 16px; }
+.live .try .words::before { top: -96px; bottom: auto; width: calc(100% + 330px); height: calc(100% + 192px); background: radial-gradient(100% 50% at 0% 50%, var(--dark)); }
+.live .try .keys { flex-direction: column; gap: 8px; }
+.live .try .actions { gap: 10px; }
+.live .try .button { min-height: 42px; padding-inline: 17px; font-size: 15px; }
+.live.trying .head { visibility: hidden; opacity: 0; }
+
+/* "Hide everything" in the planner clears the page's words as well. */
+.live.hushed :is(.head, .words) { opacity: 0; visibility: hidden; transition: opacity 260ms ease, visibility 260ms; }
+
+/* ---------------- the sheet you read ---------------- */
+.sheet {
+  --ink: #0a1420;
+  --ink-2: #333d4a;
+  --line: rgb(10 20 32 / 0.15);
+  --accent: #0a5cd8;
+  --on-accent: #fff;
+  --link: #0846ad;
+  --glass: rgb(10 20 32 / 0.075);
+  --glass-edge: rgb(10 20 32 / 0.17);
+  --mark: rgb(10 92 216 / 0.20);
+  color-scheme: light;
+  position: relative; z-index: 3;
+  padding-block: clamp(72px, 9vw, 136px) clamp(64px, 7vw, 104px);
+  border-radius: clamp(24px, 2.8vw, 40px);
+  background: linear-gradient(#f6f9fd, #edf3f9 60%, #e6eef6);
+  box-shadow: 0 -30px 90px -20px rgb(2 8 18 / 0.45);
+  color: var(--ink);
+}
+.sheet p, .sheet dd { color: var(--ink-2); }
+.sheet .button { color: var(--on-accent); }
+.sheet .button:hover { background: #0a4fbd; }
+.sheet .button.quiet { color: var(--ink); }
+.sheet .button.quiet:hover { background: rgb(10 20 32 / 0.13); }
+.sheet > section { max-width: calc(var(--wide) + 2 * var(--page)); margin-inline: auto; padding-inline: var(--page); }
+.sheet > section + section { margin-top: clamp(96px, 11vw, 168px); }
+
+.install { scroll-margin-top: 56px; }
+.how { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 13fr); column-gap: clamp(40px, 6vw, 96px); }
+.lead { display: grid; gap: 20px; margin-bottom: clamp(36px, 4.4vw, 64px); }
+.lead h2 { font-size: clamp(38px, 4.6vw, 72px); }
+.lead p { max-width: 54ch; font-size: clamp(17px, 1.4vw, 20px); }
+.steps { counter-reset: step; }
+.steps li { counter-increment: step; display: grid; grid-template-columns: 60px minmax(0, 1fr); row-gap: 6px; padding-block: 26px 28px; border-top: 1px solid var(--line); }
+.steps li::before { content: counter(step); grid-row: 1 / span 4; margin-top: -7px; font-size: 44px; font-weight: 260; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.steps li > * { grid-column: 2; }
+.steps .button { margin-top: 10px; }
+.copy { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 8px; }
+.copy code { padding: 13px 15px; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); user-select: all; }
+.copy .button { min-height: 42px; margin: 0; padding-inline: 18px; font-size: 15px; }
+.copy span { font-size: 15px; }
+.chrome { position: sticky; top: clamp(24px, 9vh, 96px); align-self: start; display: grid; gap: 14px; }
+.shot { position: relative; }
+.shot img { width: 100%; border-radius: 14px; box-shadow: 0 0 0 1px rgb(10 20 32 / 0.10), 0 24px 60px -24px rgb(16 34 62 / 0.42); }
+.spot { position: absolute; display: grid; place-items: center; width: 30px; height: 30px; margin: -15px; border-radius: 50%; background: var(--accent); color: #fff; font: 600 15px/1 Inter, sans-serif; box-shadow: 0 0 0 3px #fff, 0 6px 16px -4px rgb(8 40 100 / 0.5); }
+.spot.three { left: 97%; top: 15.4%; }
+.spot.four { left: 9.8%; top: 29.4%; }
+.chrome figcaption { max-width: 56ch; color: var(--ink-2); font-size: 15px; }
+.update { display: grid; gap: 8px; margin-top: clamp(20px, 2.6vw, 36px); padding-top: 26px; border-top: 1px solid var(--line); }
+
+.small { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: clamp(40px, 7vw, 120px); }
+.small > div { display: grid; justify-items: start; gap: 20px; }
+.small p { max-width: 50ch; font-size: clamp(17px, 1.3vw, 19px); }
+.small kbd { margin-inline: 1px; vertical-align: 1px; }
+.small > img { width: clamp(264px, 26vw, 368px); border-radius: 30px; box-shadow: 0 0 0 1px rgb(10 20 32 / 0.10), 0 34px 80px -28px rgb(16 34 62 / 0.55); }
+
+.all h2 { margin-bottom: clamp(32px, 4vw, 56px); }
+.all dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 0 clamp(32px, 4.4vw, 72px); }
+.all dl > div { padding-block: 20px 26px; border-top: 1px solid var(--line); }
+.all dt { font-size: 18px; font-weight: 560; letter-spacing: -0.012em; }
+.all dd { margin-top: 5px; text-wrap: pretty; }
+.all q { quotes: "“" "”"; }
+.all q[lang="fa"] { quotes: "«" "»"; white-space: nowrap; }
+.all h3 { margin: clamp(28px, 3vw, 44px) 0 16px; }
+
+.private { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 13fr); gap: 24px clamp(40px, 6vw, 96px); }
+.private > div { display: grid; gap: 16px; }
+.thanks { display: grid; gap: 14px; }
+.thanks h2 { font-size: 24px; font-weight: 400; letter-spacing: -0.02em; }
+.thanks p { max-width: 92ch; font-size: 15px; line-height: 1.65; }
+
+@media (max-width: 900px) {
+  .how, .private { grid-template-columns: minmax(0, 1fr); }
+  .chrome { position: static; grid-row: auto; margin-block: 8px 20px; }
+  .small { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .small > div { justify-self: start; }
+}
+@media (max-width: 560px) {
+  .far { display: none !important; }
+  .head { padding-block: 14px; }
+  .steps li { grid-template-columns: 44px minmax(0, 1fr); }
+  .steps li::before { font-size: 36px; margin-top: -4px; }
+  .spot { width: 24px; height: 24px; margin: -12px; font-size: 13px; box-shadow: 0 0 0 2px #fff; }
+}
+/* Where the planner makes its search bar smaller, and where the sun's line comes down closer to the words. */
+@media (max-width: 1340px) {
+  .live .far { display: none; }
+  .live .head { width: 300px; gap: 8px; }
+  .live .name { gap: 8px; }
+  .live .head nav a { padding-inline: 9px; }
+  .live .head nav .main { margin-inline-start: 3px; padding-inline: 14px; }
+}
+@media (max-height: 860px) { .live .cue { display: none; } }
+@media (max-height: 760px) {
+  .live h1 { font-size: min(5vw, 6.8vh); }
+  .live .try .keys { display: none; }
+}

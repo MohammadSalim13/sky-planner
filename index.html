@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sky Planner: your day, drawn across the sky</title>
+  <meta name="description" content="A Chrome extension that turns every new tab into a planner, on a landscape lit by the real sun over your city. Tasks, Shamsi and Gregorian calendars, notes, goals, habits and weather.">
+  <meta name="theme-color" content="#3b3450">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Sky Planner: your day, drawn across the sky">
+  <meta property="og:description" content="A Chrome extension that turns every new tab into a planner, on a landscape lit by the real sun over your city.">
+  <meta property="og:url" content="https://mohammadsalim13.github.io/sky-planner/">
+  <meta property="og:image" content="https://mohammadsalim13.github.io/sky-planner/site/pictures/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Sky Planner at sunrise: the sun coming up over a mountain lake, with the day's tasks along its path.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="sky-planner/icons/32.png">
+  <link rel="preload" href="sky-planner/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="site/page.css">
+  <script>
+    // With a wide window, a mouse and Chrome, the planner itself becomes the page's stage. Decided before anything is drawn.
+    var able = Boolean(navigator.userAgentData) && !navigator.connection?.saveData;
+    var wide = matchMedia("(min-width: 1180px) and (min-height: 600px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)");
+    if (able && wide.matches) document.documentElement.classList.add("live");
+  </script>
+  <script type="module" src="site/page.js"></script>
+</head>
+<body>
+  <a class="skip" href="#install">Skip to the install steps</a>
+
+  <header class="head">
+    <a class="name" href="#top"><img src="sky-planner/icons/48.png" width="28" height="28" alt=""><span>Sky Planner</span></a>
+    <nav aria-label="Page">
+      <a class="far" href="https://github.com/MohammadSalim13/sky-planner">GitHub</a>
+      <a href="#try">Try it</a>
+      <a class="main" href="#install">Install</a>
+    </nav>
+  </header>
+
+  <!-- The landscape before the live planner has opened, and instead of it where it can't. -->
+  <div class="stage" id="stage">
+    <picture>
+      <source media="(max-width: 700px)" srcset="site/pictures/sunrise-tall.webp">
+      <img src="site/pictures/sunrise.webp" width="1600" height="1000" alt="" fetchpriority="high">
+    </picture>
+  </div>
+
+  <main id="top" tabindex="-1">
+    <section class="scene hero" data-scene="hero">
+      <div class="words">
+        <h1>Your day, drawn across&nbsp;the&nbsp;sky</h1>
+        <p>Sky Planner is a Chrome extension. Every new tab opens on a landscape lit by the real sun over your city, with today’s tasks waiting along its path.</p>
+        <p class="actions">
+          <a class="button" href="#install">Install it in Chrome</a>
+          <a class="button quiet" href="#try">Try it here</a>
+          <span class="cue">Scroll, and the sun moves with you.</span>
+        </p>
+      </div>
+    </section>
+
+    <section class="scene" data-scene="day">
+      <div class="words">
+        <h2>Tasks wait where the sun will be</h2>
+        <p>The line runs from today’s sunrise to today’s sunset, and every task with a time has its place on it. After dark it becomes the night. <span class="live-only">Go on scrolling, or take hold of the sun and drag it.</span><span class="still-only">Drag the sun along it to look at any other hour.</span></p>
+      </div>
+      <picture class="still">
+        <source media="(max-width: 700px)" srcset="site/pictures/day-tall.webp" width="1080" height="1350">
+        <img src="site/pictures/day.webp" width="2160" height="1350" loading="lazy" alt="The whole planner in the late afternoon. The sun stands low on a line over a mountain lake, beside a task called Walk with Dara at 16:20. The task list, calendar, photos, shortcuts and small widgets stand around it.">
+      </picture>
+    </section>
+
+    <section class="scene places" data-scene="places">
+      <div class="words">
+        <h2>Put the planner away and watch the lights come on</h2>
+        <p>One button hides everything. What stays is a city, a lake or an old valley, in the light of this minute where you are. One bar changes the place and the hour, or plays a whole day. On 31 December and at Nowruz there are fireworks.</p>
+        <p class="actions live-only"><button class="button quiet" type="button" data-call="fireworks">Set them off now</button></p>
+      </div>
+      <picture class="still">
+        <source media="(max-width: 700px)" srcset="site/pictures/night-tall.webp" width="1080" height="1350">
+        <img src="site/pictures/night.webp" width="2160" height="1350" loading="lazy" alt="The planner hidden: a city on a river at ten in the evening on 31 December, its windows lit and fireworks above it.">
+      </picture>
+    </section>
+
+    <section class="scene visitors" data-scene="visitors">
+      <div class="words">
+        <h2>Before sunrise, a wolf comes to howl</h2>
+        <p>With the planner hidden, others pass by at their own hours: riders on the bridge, cranes, a fox, a shooting star. <span class="live-only">Here you can call them.</span></p>
+        <p class="actions live-only">
+          <button class="button quiet" type="button" data-call="riders">Riders with torches</button>
+          <button class="button quiet" type="button" data-call="beacons">Signal fires</button>
+          <button class="button quiet" type="button" data-call="owl">An owl</button>
+          <button class="button quiet" type="button" data-call="meteor">A shooting star</button>
+        </p>
+      </div>
+      <picture class="still">
+        <source media="(max-width: 700px)" srcset="site/pictures/wolf-tall.webp" width="1080" height="1350">
+        <img src="site/pictures/wolf.webp" width="2160" height="1350" loading="lazy" alt="An old valley before sunrise. A wolf howls on a rock in the foreground, and torches burn on a fortress across the valley.">
+      </picture>
+    </section>
+
+    <section class="scene calendars" data-scene="calendars">
+      <div class="words">
+        <h2>Shamsi and Gregorian, in Persian or English</h2>
+        <p>Change the language and the whole planner turns with it, down to the digits on the clock. Whichever calendar you use, the other one’s date stands beside it.</p>
+      </div>
+      <picture class="still">
+        <source media="(max-width: 700px)" srcset="site/pictures/persian-tall.webp" width="1080" height="1350">
+        <img src="site/pictures/persian.webp" width="2160" height="1350" loading="lazy" alt="The planner in Persian, laid out from right to left, with the Shamsi calendar for Dey 1405, at sunrise over the old valley.">
+      </picture>
+    </section>
+
+    <section class="scene try" id="try" data-scene="try" tabindex="-1">
+      <div class="words">
+        <h2>This is the planner itself</h2>
+        <p class="live-only">It shows the sky over <span id="city">your city</span> at this minute. The day in it is made up, so change whatever you like. Nothing you write is saved.</p>
+        <ul class="keys live-only">
+          <li><kbd>T</kbd> New task</li>
+          <li><kbd>B</kbd> Next background</li>
+          <li><kbd>H</kbd> Hide everything</li>
+        </ul>
+        <p class="still-only">It runs on a web page too, with a made-up day in it. Change whatever you like: nothing you write is saved.</p>
+        <p class="actions">
+          <a class="button" href="try/" target="_blank">Open in a new tab</a>
+          <a class="button quiet live-only" href="#install">Install it</a>
+        </p>
+      </div>
+    </section>
+
+    <div class="sheet" id="sheet">
+      <section class="install" id="install" tabindex="-1" aria-labelledby="install-title">
+        <div class="lead">
+          <h2 id="install-title">Put it in your own new tab</h2>
+          <p>Sky Planner isn’t in the Chrome Web Store, so you load it from a folder. You need Chrome 123 or newer on a computer.</p>
+        </div>
+        <div class="how">
+        <ol class="steps">
+          <li>
+            <h3>Download it and unzip it</h3>
+            <p>The ZIP holds the whole project. The extension is the <code>sky-planner</code> folder inside.</p>
+            <p><a class="button" href="https://github.com/MohammadSalim13/sky-planner/archive/refs/heads/main.zip">Download the ZIP</a></p>
+          </li>
+          <li>
+            <h3>Move that inner folder somewhere it can stay</h3>
+            <p>Documents is a good place. Chrome runs the planner from there, so don’t delete or move it later.</p>
+          </li>
+          <li>
+            <h3>Turn on Developer mode</h3>
+            <p>Copy this address into Chrome’s address bar. The switch is at the top right.</p>
+            <p class="copy"><code id="address">chrome://extensions</code><button class="button quiet" type="button" id="copy" aria-describedby="address">Copy</button><span role="status" id="copied"></span></p>
+          </li>
+          <li>
+            <h3>Click Load unpacked and choose the folder</h3>
+            <p>If Chrome says the manifest file is missing, you chose the outer folder. Pick the <code>sky-planner</code> folder inside it.</p>
+          </li>
+          <li>
+            <h3>Open a new tab</h3>
+            <p>If Chrome asks about the new tab page, choose to keep it.</p>
+          </li>
+        </ol>
+        <figure class="chrome">
+          <div class="shot">
+            <img src="site/pictures/extensions.webp" width="1800" height="860" loading="lazy" alt="Chrome’s Extensions page with Developer mode on at the top right, the Load unpacked button at the top left, and Sky Planner loaded.">
+            <i class="spot three" aria-hidden="true">3</i>
+            <i class="spot four" aria-hidden="true">4</i>
+          </div>
+          <figcaption>Chrome’s Extensions page once Sky Planner is loaded, with the places of steps 3 and 4.</figcaption>
+        </figure>
+        </div>
+        <div class="update">
+          <h3>When there is a new version</h3>
+          <p>Save a backup in the planner’s settings. Copy the new files over the old ones, in the same folder, and press the round arrow on Sky Planner’s card in <code>chrome://extensions</code>. Don’t press Remove: that deletes your tasks, notes and photos.</p>
+        </div>
+      </section>
+
+      <section class="small" aria-labelledby="small-title">
+        <div>
+          <h2 id="small-title">It opens over other websites too</h2>
+          <p>Click the toolbar icon, or press <kbd class="alt">Alt</kbd> <kbd>W</kbd> on any website, and a small planner floats above it. Drag it by its top edge, resize it from the corner, or fold it down to a clock.</p>
+          <p class="live-only"><button class="button" type="button" id="float" aria-expanded="false">Open it on this page</button></p>
+        </div>
+        <img src="site/pictures/small.webp" width="768" height="1280" loading="lazy" alt="The small planner: the time and weather at the top, today’s tasks in the middle and a row of sections at the bottom.">
+      </section>
+
+      <section class="all" aria-labelledby="all-title">
+        <h2 id="all-title">Everything in it</h2>
+        <dl>
+          <div><dt>Tasks</dt><dd>Write them the way you would say them: <q>Call Sara tomorrow 17:00</q> or <q lang="fa" dir="rtl">فردا ساعت ۵ عصر دندانپزشک</q>. With stars, reminders, and a list for anytime.</dd></div>
+          <div><dt>Calendar</dt><dd>Shamsi or Gregorian, with Iran’s official holidays marked and your busy days dotted.</dd></div>
+          <div><dt>Notes</dt><dd>Ideas, lists and addresses. A note stays until you delete it.</dd></div>
+          <div><dt>Goals</dt><dd>Count towards a number, and see the pace that gets you there by your date.</dd></div>
+          <div><dt>Habits</dt><dd>Small things to do every day, with the last week and the days in a row.</dd></div>
+          <div><dt>Focus</dt><dd>A timer for one task, and your sessions of the last seven days.</dd></div>
+          <div><dt>Countdowns</dt><dd>Days to a trip, a birthday, Nowruz or the next official holiday.</dd></div>
+          <div><dt>Weather</dt><dd>Now, the next hours and the next days, with air quality, sunrise, sunset and the moon.</dd></div>
+          <div><dt>Photos</dt><dd>Your own, from this computer or from a shared Google Photos album.</dd></div>
+          <div><dt>Shortcuts and search</dt><dd>The sites you open most, and a search box that uses the search engine you chose in Chrome.</dd></div>
+          <div><dt>Glass</dt><dd>Smoke, light, or changing with the sun. Clear or tinted, with the day line or without it.</dd></div>
+          <div><dt>Backup</dt><dd>One file with everything except photos added from the computer, to save and load again.</dd></div>
+        </dl>
+        <h3 id="keys-title">Keys</h3>
+        <ul class="keys" aria-labelledby="keys-title">
+          <li><kbd>T</kbd> New task</li>
+          <li><kbd>N</kbd> New note</li>
+          <li><kbd>/</kbd> Search</li>
+          <li><kbd>B</kbd> Next background</li>
+          <li><kbd>H</kbd> Hide everything</li>
+          <li><kbd>1</kbd> to <kbd>6</kbd> Sections</li>
+          <li><kbd>Esc</kbd> Back</li>
+          <li><kbd class="alt">Alt</kbd> <kbd>W</kbd> Small planner</li>
+        </ul>
+      </section>
+
+      <section class="private" aria-labelledby="private-title">
+        <h2 id="private-title">What you write stays in your browser</h2>
+        <div>
+          <p>There is no account, no ads and no tracking. Tasks, notes, goals, settings and photos from your computer are kept in Chrome, and removing the extension deletes them.</p>
+          <p>Three features ask other services for something. The weather sends a position rounded to about 1&nbsp;km to Open-Meteo. An album link is opened at Google Photos. A search goes to your search engine. <a href="https://github.com/MohammadSalim13/sky-planner/blob/main/PRIVACY.md">The full privacy page</a> lists every permission.</p>
+        </div>
+      </section>
+
+      <section class="thanks" aria-labelledby="thanks-title">
+        <h2 id="thanks-title">Credits</h2>
+        <p>Lake: photo by Peter Thomas on Unsplash. City: <a href="https://commons.wikimedia.org/w/index.php?search=%22Manhattan+Sunset%22+Giacomo+Ferroni">“Manhattan Sunset”</a> by Giacomo Ferroni, <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a>, changed; the pictures of the city on this page stay under the same licence. Old valley: “Yala mountain” by Geza Radics and “Canazei Granite Ridges” by Benjamin Voros, both CC0, with a fortress modelled for the planner. Animals by Quaternius, CC0. Moon map by Ruslan Kabatsayev from NASA LRO data, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Star positions from d3-celestial. Icons by Phosphor. Typefaces Inter and Vazirmatn. Weather data by <a href="https://open-meteo.com/">Open-Meteo</a>, air quality by CAMS. All licences are in <a href="https://github.com/MohammadSalim13/sky-planner/blob/main/sky-planner/CREDITS.txt">CREDITS.txt</a>.</p>
+      </section>
+    </div>
+
+    <section class="scene end" data-scene="end">
+      <div class="words">
+        <h2>Tonight’s sky is in your next new tab</h2>
+        <p class="actions">
+          <a class="button" href="https://github.com/MohammadSalim13/sky-planner/archive/refs/heads/main.zip">Download the ZIP</a>
+          <a class="button quiet" href="#install">Read the steps</a>
+        </p>
+      </div>
+      <picture class="still">
+        <source media="(max-width: 700px)" srcset="site/pictures/stars-tall.webp" width="1080" height="1350">
+        <img src="site/pictures/stars.webp" width="2160" height="1350" loading="lazy" alt="">
+      </picture>
+    </section>
+  </main>
+</body>
+</html>

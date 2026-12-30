@@ -15,13 +15,61 @@ const UP = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o; uniform sampler2D t; uniform vec2 uT; void main(){ vec3 c=vec3(0.);
  c+=texture(t,uv+vec2(-uT.x*2.,0.)).rgb+texture(t,uv+vec2(uT.x*2.,0.)).rgb+texture(t,uv+vec2(0.,-uT.y*2.)).rgb+texture(t,uv+vec2(0.,uT.y*2.)).rgb;
  for(int i=0;i<4;i++) c+=texture(t,uv+(vec2(i&1,i>>1)*2.-1.)*uT).rgb*2.; o=vec4(c/12.,1.); }`;
-const COPY = `#version 300 es
-precision highp float; in vec2 uv; out vec4 o; uniform sampler2D t; uniform float uGain,uTop;
+// What falls between the window and the landscape. It is drawn on the way to the screen, so the landscape itself can rest.
+const FALLING = `
+uniform vec4 uFall;        // rain, snow, leaves, seconds
+uniform vec4 uGust;        // how far the wind has carried the flakes, its slant, its strength, pixels per CSS pixel
+uniform vec3 uDrop,uFlake,uLeaf; // their light
+uniform vec2 uRes;
+// One sheet of rain: thin streaks, each at its own pace.
+float sheet(vec2 q,float wide,float len,float pace,float seed,float share,float fat){
+  float c=floor(q.x/wide), r=hash(vec2(c,seed)), y=q.y/(len*6.)-uFall.w*pace*(.86+.28*r)+r*31., k=floor(y), pick=hash(vec2(c+seed*3.1,k));
+  if(pick>share) return 0.;
+  float b=(y-k)*6.-4.9*hash(vec2(c-k,seed+2.)), x=abs(q.x/wide-c-.12-.76*hash(vec2(k,c+seed)))*wide/fat;
+  return smoothstep(0.,.65,b)*smoothstep(1.,.82,b)*smoothstep(1.,.2,x)*(.5+.5*pick/share);
+}
+// One layer of snow: a flake here and there on a grid that sinks, drifts and sways.
+float flakes(vec2 q,float cell,float size,float sink,float seed,float share,float soft){
+  q-=vec2(uGust.x,uFall.w)*sink; vec2 g=q/cell, k=floor(g); float r=hash(k+seed), r2=hash(k.yx+seed*1.7); if(r>share) return 0.;
+  vec2 at=vec2(.26+.48*r2+.15*sin(uFall.w*(.6+r2)+r*55.),.26+.48*hash(k+seed+9.)), d=(g-k-at)*cell, way=normalize(vec2(.12+1.9*uGust.z,1.));
+  float along=dot(d,way); d-=way*along*(1.-1./(1.+uGust.z*1.9));                              // in the wind it is a short stroke
+  return smoothstep(size*(1.+soft),size*(1.-soft)*.5,length(d))*(.62+.38*r2);
+}
+vec3 fall(vec3 c,vec2 px,vec2 u){
+  if(uFall.x>.003){
+    float rain=uFall.x, lean=uGust.y; vec2 q=vec2(px.x-px.y*lean,px.y);
+    float a=sheet(q,4.6,17.,7.2,1.,.50*rain+.16,.66)*.24+sheet(q,8.5,30.,6.8,2.,.56*rain+.12,.78)*.30+sheet(q,17.,52.,6.2,3.,.60*rain+.05,1.)*.33+sheet(q*vec2(1.,.97),44.,96.,5.4,4.,.70*rain*rain+.02,1.5)*.24;
+    float mist=vnoise(vec2(q.x*.55,q.y*.024-uFall.w*9.))*vnoise(vec2(q.x*1.7+9.,q.y*.05-uFall.w*13.)); a+=mist*.30*rain;     // the far drops run together
+    vec3 near=(texture(t,pan(u+vec2(.012,-.02))).rgb+texture(t,pan(u+vec2(-.014,-.012))).rgb+texture(t,pan(u+vec2(.003,.03))).rgb)*.33;
+    c=mix(c,uDrop+near*.45,clamp(a,0.,1.)*(.54+.38*rain));
+  }
+  if(uFall.y>.003){
+    float s=uFall.y, far=pow(s,.55); vec2 q=px;
+    float a=flakes(q,15.,.72,27.,1.,.86*far,.5)*.50; a=max(a,flakes(q+31.,23.,1.05,40.,2.,.82*far,.5)*.62); a=max(a,flakes(q+77.,38.,1.6,60.,3.,.76*far,.45)*.76); a=max(a,flakes(q+133.,68.,2.5,92.,4.,.68*s+.10,.5)*.80);
+    a=max(a,flakes(q+190.,140.,4.4,150.,5.,.60*s+.04,.75)*.58); a=max(a,flakes(q+260.,330.,9.5,255.,6.,.50*s,.95)*.34);
+    c=mix(c,uFlake,a);
+  }
+  if(uFall.z>.02) for(int i=0;i<9;i++){                                                         // a few leaves in a gust
+    float n=float(i), r=hash(vec2(n,3.)), span=mix(3.4,7.5,hash(vec2(n,8.))), turn=uFall.w/span+r*7., go=fract(turn), lap=floor(turn); if(hash(vec2(n,lap))>uFall.z) continue;
+    float r2=hash(vec2(lap,n+5.)), size=mix(3.2,7.8,r2*r2), W=uRes.x/uGust.w, H=uRes.y/uGust.w; float side=uGust.y<0.?-1.:1.;
+    vec2 at=vec2(side>0.?mix(-.08,1.08,go):mix(1.08,-.08,go),mix(.22,.86,hash(vec2(lap+2.,n)))+.10*go+.030*sin(go*19.+r*9.)+.012*sin(go*47.+r2*9.))*vec2(W,H), d=px-at;
+    if(dot(d,d)>400.) continue;
+    float w=uFall.w*(5.+4.*r)+n, ca=cos(w*.7+sin(w)), sa=sin(w*.7+sin(w)); d=mat2(ca,-sa,sa,ca)*d/size; d.y/=max(abs(cos(w*1.3)),.22);
+    float shape=length(vec2(d.x,abs(d.y)+.62))-1.18, rib=smoothstep(.10,.02,abs(d.y)); shape=max(shape,abs(d.x)-.98);
+    vec3 tint=mix(vec3(.62,.27,.05),mix(vec3(.80,.50,.10),vec3(.42,.36,.10),r),r2)*(.80+.40*sin(w*1.3))*(1.-.30*rib);
+    c=mix(c,tint*uLeaf,smoothstep(.12,-.10,shape)*.94*smoothstep(0.,.05,go));
+  }
+  return c;
+}`;
+const COPY = (falling) => `#version 300 es
+precision highp float; in vec2 uv; out vec4 o; uniform sampler2D t; uniform float uGain,uTop; uniform vec2 uCorner; // how much deeper the sky is behind the clock, and the side the clock stands on
 ${COMMON}
-${PAN}
+${PAN}${falling ? FALLING : ""}
 void main(){
   vec3 c=texture(t,pan(uv)).rgb*uGain; if(uGain>1.) c=mix(c,.55+.45*(1.-exp(-(c-.55)/.45)),step(.55,c));   // eyes used to the dark
+  ${falling ? "c=fall(c,vec2(uv.x,1.-uv.y)*uRes/uGust.w,uv);" : ""}
   float top=1.-uv.y; c*=mix(1.,.54+.46*smoothstep(0.,.25,top),uTop);                                        // a deeper sky behind the clock and search
+  c*=1.-uTop*uCorner.x*smoothstep(1.,0.,length((vec2(mix(uv.x,1.-uv.x,uCorner.y),top)-vec2(.07,.05))/vec2(.32,.24)));    // and under bright clouds a shade for the clock alone
   o=vec4(enc(c)+(hash(gl_FragCoord.xy)-.5)/255.,1.); }`;
 
 const VS = `#version 300 es
@@ -79,7 +127,7 @@ export class Glass {
     this.down4 = stage.program(FULL, DOWN4);
     this.down = stage.program(FULL, DOWN);
     this.up = stage.program(FULL, UP);
-    this.copy = stage.program(FULL, COPY);
+    this.plain = stage.program(FULL, COPY(false));
     this.slab = stage.program(VS, FS);
     this.levels = [4, 8, 16, 32].map(() => stage.target(1, 1));
     this.soft = stage.target(1, 1);
@@ -129,12 +177,23 @@ export class Glass {
     gl.disable(gl.DEPTH_TEST);
     gl.bindVertexArray(stage.empty);
     const bind = (unit, target) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, target.texture); };
-    gl.useProgram(this.copy.p);
+    const { fall } = look;
+    const copy = fall ? (this.falling ??= stage.program(FULL, COPY(true))) : this.plain;
+    gl.useProgram(copy.p);
     bind(0, stage.picture);
-    gl.uniform1i(this.copy.u.t, 0);
-    gl.uniform1f(this.copy.u.uGain, look.gain ?? 1);
-    gl.uniform1f(this.copy.u.uTop, look.top ?? 0);
-    gl.uniform2f(this.copy.u.uPan, look.pan?.[0] ?? 0, look.pan?.[1] ?? 0);
+    gl.uniform1i(copy.u.t, 0);
+    gl.uniform1f(copy.u.uGain, look.gain ?? 1);
+    gl.uniform1f(copy.u.uTop, look.top ?? 0);
+    gl.uniform2fv(copy.u.uCorner, look.corner ?? [0, 0]);
+    gl.uniform2f(copy.u.uPan, look.pan?.[0] ?? 0, look.pan?.[1] ?? 0);
+    if (fall) {
+      gl.uniform4f(copy.u.uFall, fall.rain, fall.snow, fall.leaves, fall.time);
+      gl.uniform4f(copy.u.uGust, fall.push, fall.slant, fall.wind, density);
+      gl.uniform3fv(copy.u.uDrop, fall.drop);
+      gl.uniform3fv(copy.u.uFlake, fall.flake);
+      gl.uniform3fv(copy.u.uLeaf, fall.leaf);
+      gl.uniform2f(copy.u.uRes, W, H);
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (!slabs.length) return;
 

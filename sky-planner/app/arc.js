@@ -11,10 +11,10 @@ const FIRST_LIGHT = 75 * MINUTE; // this long before sunrise the line already sh
 const REACH = 60; // how near the line a task has to be dropped
 
 export class DayArc {
-  // clock(ms): time in words. gap(ms): a length of time in words. words(key, values). open(task, from). menu(tasks, from).
+  // clock(ms): time in words. nearest(ms): the full minute that is closest. gap(ms): a length of time in words. words(key, values). open(task, from). menu(tasks, from).
   // change(): the light has moved. drop(id, ms): a task was put on the line.
-  constructor(backdrop, { clock, gap, words, open, menu, change, drop }) {
-    Object.assign(this, { backdrop, clock, gap, words, open, menu, change, drop, tasks: [], room: null, seen: "" });
+  constructor(backdrop, { clock, nearest, gap, words, open, menu, change, drop }) {
+    Object.assign(this, { backdrop, clock, nearest, gap, words, open, menu, change, drop, tasks: [], room: null, seen: "" });
     this.box = $("sky");
     this.line = $("arc");
     [this.ahead, this.gone] = this.line.children;
@@ -76,7 +76,7 @@ export class DayArc {
     for (const [node, part, ms, rise] of [[$("arc-start"), 0, way.from, way.day], [far, 1, way.to, !way.day]]) {
       const [x, y] = this.spot(part);
       node.querySelector("use").setAttribute("href", rise ? "#i-sunrise" : "#i-moon");
-      node.querySelector("span").textContent = this.words(rise ? "sunriseAt" : "sunsetAt", { time: this.clock(ms) });
+      node.querySelector("span").textContent = this.words(rise ? "sunriseAt" : "sunsetAt", { time: this.clock(this.nearest(ms)) });
       label(node, ms > now ? this.words("inTime", { gap: this.gap(ms - now) }) : this.words("agoTime", { gap: this.gap(now - ms) }));
       // Kept clear of the planner's column, however narrow the window.
       const half = node.offsetWidth / 2;

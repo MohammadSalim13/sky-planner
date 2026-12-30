@@ -1,7 +1,8 @@
 import { instant } from "./lib/calendar.js";
 import { newFocus, begin, finish, stretch, minutesOf } from "./lib/pomodoro.js";
 import { newTimes, keep, signed } from "./lib/times.js";
-import { t, num, setLanguage } from "./app/words.js";
+import { ghamariFor, nextAzan } from "./lib/azan.js";
+import { t, num, setLanguage, words_, cityName } from "./app/words.js";
 
 // ---- Open or close the floating planner ----
 chrome.action.onClicked.addListener(async (tab) => {
@@ -41,6 +42,25 @@ async function planNextReminder() {
   if (Number.isFinite(next)) await chrome.alarms.create("task", { when: next });
 }
 
+// The next azan, only for someone who switched on the Ghamari calendar and asked to be told.
+async function planAzan() {
+  const { settings = {} } = await chrome.storage.local.get("settings");
+  await chrome.alarms.clear("azan");
+  const lunar = settings.azanAlert && settings.city ? ghamariFor(settings) : null;
+  const next = lunar && nextAzan(Date.now() + 1000, lunar.city, lunar.method);
+  if (next) await chrome.alarms.create("azan", { when: next.at });
+}
+async function sayAzan(at) {
+  const { settings = {} } = await chrome.storage.local.get("settings");
+  const lunar = settings.azanAlert && settings.city ? ghamariFor(settings) : null;
+  const azan = lunar && nextAzan(at - 60000, lunar.city, lunar.method);
+  // A computer that was asleep rings late: after ten minutes there is no point any more.
+  if (!azan || Date.now() - azan.at > 600000) return;
+  const [hour, minute] = [new Date(azan.at).getHours(), String(new Date(azan.at).getMinutes()).padStart(2, "0")];
+  const time = () => (settings.clock24 === false ? `${hour % 12 || 12}:${minute} ${t(hour < 12 ? "am" : "pm")}` : `${String(hour).padStart(2, "0")}:${minute}`);
+  await notify("azan", () => words_("azanOf")[azan.id], () => t("azanAt", { city: lunar.city.name === "My location" ? t("myArea") : cityName(lunar.city.name), time: time() }));
+}
+
 async function planFocus() {
   const { focus } = await chrome.storage.local.get("focus");
   await chrome.alarms.clear("focus");
@@ -75,13 +95,15 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     }
     await planNextReminder();
   }
+  if (alarm.name === "azan") { await sayAzan(alarm.scheduledTime); await planAzan(); }
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
   if (changes.tasks || changes.settings) planNextReminder();
+  if (changes.settings) planAzan();
   if (changes.focus) { planFocus(); sayFocus(changes.focus); }
 });
-const plan = () => Promise.all([planNextReminder(), planFocus()]);
+const plan = () => Promise.all([planNextReminder(), planFocus(), planAzan()]);
 chrome.runtime.onStartup.addListener(plan);
 chrome.runtime.onInstalled.addListener(plan);
 chrome.notifications.onButtonClicked.addListener(async (id) => {

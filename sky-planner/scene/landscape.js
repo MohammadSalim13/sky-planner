@@ -34,6 +34,12 @@ uniform float uMist,uNight,uTwi; uniform float uGlitter,uMoonGlitter; uniform ve
 uniform float uSat;
 uniform sampler2D tMoon; uniform vec4 uMoonDisc;     // radius, phase (radians), tilt, strength
 uniform vec3 uStars;                               // sidereal time, latitude, strength of the night sky
+uniform float uFlow,uCloud2;                       // seconds as the wind counts them, for water, mist and smoke; a second layer of loose clouds
+uniform vec4 uDeck;                                // the closed cover: how much, how dark, and how far the wind has carried it
+uniform vec3 uDeckC;                               // its colour, seen from below
+uniform sampler2D tSnow;                           // the ground in winter: in which order it turns white, and below that how its snow looks
+uniform vec4 uAir;                                 // fog, drops on the water, wet ground, snow on the ground
+uniform vec4 uStorm;                               // lightning: strength and column; wind on the water; dirty air
 #ifdef CITY
 #define CLOUDS_END .86
 #else
@@ -44,7 +50,7 @@ uniform sampler2D tLights,tSwitch;                 // what every window gives, a
 uniform vec4 uLights;                              // share switched on, share gone to bed, brightness, glow of the town in the air
 #endif
 #ifdef VALLEY
-uniform sampler2D tHill;                           // the near hill
+uniform sampler2D tHill,tHillSnow;                 // the near hill, and the same in winter
 uniform vec4 uFort,uHill;                          // where the fortress and the hill are: left, top, width, height
 uniform vec2 uWind;                                // strength on the hill, and which side the hill is on
 #endif
@@ -53,7 +59,8 @@ vec3 skyAt(float elev,float daz,float alt){           // degrees
   float y=pow(clamp((elev+2.)/47.,0.,1.),1./1.7), x=pow(clamp(daz/180.,0.,1.),1./1.8);
   return texture(tSky,vec3((x*23.+.5)/24.,(y*39.+.5)/40.,(alt*31.+.5)/32.)).rgb;
 }
-vec3 sky(vec2 p,float elev,float az){
+vec3 cover(float h){ return uDeckC*mix(mix(.92,1.06,h),mix(1.34,.78,h),uDeck.y); }   // a thin cover is brightest overhead, a heavy one at the horizon
+vec3 air(vec2 p,float elev,float az){
   float sa=degrees(atan((uSun.x-.5)/uGeo.z)), ma=degrees(atan((uMoon.x-.5)/uGeo.z));
   vec3 c=skyAt(elev,abs(az-sa),uSun.z)*uSunK;
   c+=skyAt(elev,abs(az-ma),uMoon.z)*uMoon.w;
@@ -61,6 +68,16 @@ vec3 sky(vec2 p,float elev,float az){
   c*=mix(vec3(.93,1.035,.99),mix(vec3(1.04,.97,.95),vec3(.70,.98,1.30),pow(h,.6)),uTwi);   // the blue hour
   c+=mix(uNightLo,uNightHi,pow(h,.55));
   return c;
+}
+vec3 sky(vec2 p,float elev,float az){ return mix(air(p,elev,az),cover(clamp(elev/28.,0.,1.)),uDeck.x); }
+const vec3 SNOW=vec3(.90,.945,1.03);
+vec2 winter(sampler2D t,vec2 u){ u=clamp(u,.0015,.9985); float s=texture(t,vec2(u.x*.5,.66667+u.y*.33333)).r; return vec2(texture(t,vec2(u.x,u.y*.66667)).r*1.25,s*s); }
+// The closed cover is a ceiling: its folds get small and flat towards the horizon. Gives its light and how much of the sky it hides.
+vec2 ceiling(float elev,float az){
+  float z=1./(sin(radians(max(elev,0.)))+.085); vec2 q=vec2(tan(radians(az))*z*1.15,z*1.3)+uDeck.zw;
+  float a=fbm(q*.40+3.), b=fbm(q*.98+vec2(a*2.1,-a*1.3)+9.), d=fbm(q*2.5+vec2(b*1.8,a)+21.), n=smoothstep(.24,.70,a*.48+b*.36+d*.16);
+  float fold=(n-.5)*mix(.36,.74,uDeck.y)*exp(-z*.095)*(1.-.85*uAir.x*uAir.x), open=(1.-uDeck.x)*1.45-.30;
+  return vec2(1.-fold,smoothstep(open-.18,open+.28,n));
 }
 // The Milky Way where it really is: this pixel's direction, turned into the galaxy's own coordinates.
 vec3 galaxy(float az,float elev){
@@ -86,7 +103,7 @@ void main(){
 #ifdef CITY
   float up_=max(high,0.); high=up_+3.4*exp(-up_/7.);                                     // over a town the lowest sky is dust and haze, never pure orange
 #endif
-  vec3 c=sky(p,max(high,-.5),az);
+  vec3 c=air(p,max(high,-.5),az);
 #ifdef VALLEY
   c=mix(c,vec3(dot(c,LW))*vec3(1.14,1.,.78),exp(-max(high,0.)/6.)*.45*uFlat*(1.-uNight));   // mountain air: gold at the horizon, never lemon
 #endif
@@ -94,7 +111,14 @@ void main(){
   float dust=exp(-up_/6.)*.42*(1.-uNight); c=mix(c,vec3(dot(c,LW))*vec3(1.10,1.,.90),dust);
   vec3 town=vec3(.090,.050,.024)*uLights.w;                                             // its lamps in the air: warm at the roofs, clean navy above
   c*=mix(vec3(1.),vec3(.80,.62,.46),uNight*exp(-up_/14.)); c+=town*exp(-up_/6.5);
+  // dirty air lies over the town in a brown layer, with cleaner sky above it
+  float grime=uStorm.w, layer=0.; vec3 dirt=vec3(0.);
+  if(grime>0.){
+    float edge=mix(8.,15.,grime); layer=1.-smoothstep(edge*.35,edge*1.75,elev+1.1*sin(az*.085+1.)+.6*sin(az*.21+2.));
+    dirt=sky(p,2.5,az); dirt=dot(dirt,LW)*mix(vec3(1.08,1.,.84),vec3(1.10,.94,.66),grime)*mix(.98,.80,grime)+town*(.7+1.5*grime);
+    c=mix(c,vec3(dot(c,LW))*vec3(1.03,1.,.94),.42*grime); c=mix(c,dirt,layer*min(.97,grime*1.5)); }
 #endif
+  vec2 lid=vec2(1.); if(uDeck.x>0.) lid=ceiling(elev,az);
   if(uStars.z>.01&&elev>.5) c+=galaxy(az,elev)*uStars.z*vec3(.060,.064,.076);
   // ---- the moon, with its true phase and tilt
   if(uMoonDisc.w>0.){
@@ -113,11 +137,33 @@ void main(){
   cc+=(mix(uNightLo,uNightHi,.35)*.75+town*1.5*exp(-up_/13.))*uNight;                       // a lit town lights its clouds from below
 #endif
   c=mix(c,cc,ca*.96);
+  if(uCloud2>0.){ vec2 c2=vec2(.31-p.x/.66+uCloudX*1.6,(p.y-uClouds.x)/uClouds.y*.90+.07); vec4 k=texture(tCloud,c2);
+    float a2=clamp(k.r*uCloud2,0.,1.)*smoothstep(-.04,.12,c2.y)*smoothstep(CLOUDS_END,CLOUDS_END-.16,c2.y), s2=k.g*1.1; c=mix(c,uCloudAmb*(.62+.38*s2)+uCloudLit*s2*(1.+.9*exp(-sd*sd*14.)),a2*.94); ca=max(ca,a2); }
+  if(uDeck.x>0.){
+    vec3 roof=cover(clamp(elev/28.,0.,1.))*lid.x;
+    if(uStorm.x>0.) roof+=vec3(.50,.55,.74)*uStorm.x*(.10+.62*exp(-pow((p.x-uStorm.y)/.20,2.)-pow((elev-13.)/13.,2.)))*(.35+.95*lid.x*lid.x*.6);   // lightning inside the clouds
+    c=mix(c,roof,lid.y); ca=max(ca,lid.y); }
+#ifdef CITY
+  c+=uSunTint*uDisc*grime*(.16*exp(-sd*7.)+.10*exp(-sd*2.6));                               // a pale sun with a wide halo
+#endif
   // ---- the sun itself
   if(uDisc>0.){ float r=.0062; float d=exp(-pow(sd/(r*.64),2.)); c+=mix(uSunTint,vec3(1.,.93,.80),.45)*uDisc*d*34.+uSunTint*uDisc*(.55*exp(-sd*42.)+.10*exp(-sd*11.)+.9*exp(-sd*150.))*(1.-ca*.55); }
+  vec3 fogC=vec3(0.);
+  if(uAir.x>0.){
+    fogC=mix(sky(p,1.,az),sky(p,9.,az),.45); fogC=mix(vec3(dot(fogC,LW)),fogC,.7);
+#ifdef CITY
+    fogC+=town*.8;
+#endif
+    c=mix(c,fogC,min(1.,uAir.x*1.3)*exp(-max(elev,0.)/(3.5+42.*uAir.x*uAir.x))); }
   vec3 skyc=c;
   // ---- land
   vec2 lu=vec2(p.x,(p.y-uGeo.x)/(1.-uGeo.x)); 
+#ifdef LAKE
+  // ---- wind in the meadow: gusts roll over the grass and lay it down
+  float blow=0.; { float zr=p.y-uGeo.y; if(uStorm.z>.02&&zr>.03){ float Zs=1.722/zr, near=smoothstep(.03,.15,zr); vec2 g=vec2((p.x-.5)*Zs/uGeo.z,Zs); float w=uFlow;
+    blow=smoothstep(.34,.80,vnoise(vec2(g.x*.34-w*.62,g.y*.20+w*.05))*.72+vnoise(vec2(g.x*1.1-w*1.5,g.y*.6))*.28)*near*uStorm.z;
+    lu.x+=(blow*1.5+(vnoise(vec2(p.x*230.+w*2.2,p.y*110.))-.5)*(.5+1.6*blow)*uStorm.z)*.00052*near; } }
+#endif
   if(lu.y>-.02){
     vec4 L=texture(tLand,lu); vec3 M=texture(tMask,lu).rgb; float haze=M.r,water=M.g,base=texture(tBase,lu).r*8.-8.;
     vec3 J=L.rgb; float lum=max(dot(J,LW),2e-4), ld=log2(lum);
@@ -128,8 +174,28 @@ void main(){
     // the photo's evening leaves the glass and the shore by day
     { float mauve=smoothstep(.02,.12,(min(J.r,J.b)-J.g)/max(J.g,1e-3)); F=mix(F,dot(F,LW)*vec3(.92,1.,.98)*.82,mauve*(1.-uFlat)); float gold=smoothstep(.08,.30,(J.r-J.b)/max(J.r,1e-3))*smoothstep(.16,.42,dot(J,LW)); F=mix(F,dot(F,LW)*vec3(.92,1.,1.10)*.86,gold*(1.-uFlat)); }
 #endif
+    float z=max(p.y-uGeo.y,0.);                                                            // rows below the horizon
+    F*=mix(vec3(1.),vec3(.74,.77,.80),uAir.z*(1.-water)*(1.-mount*.6));                    // wet ground is darker
+    if(uAir.w>0.&&water<.9){
+      vec2 n=winter(tSnow,lu); float w=uAir.w, fine=clamp(ld-log2(max(dot(textureLod(tLand,lu,2.).rgb,LW),2e-4)),-.8,.8);
+#ifdef LAKE
+      F*=mix(vec3(1.),vec3(1.60,1.22,.80),w*smoothstep(.02,.10,z)); fine*=smoothstep(.02,.10,z);     // what still looks out of the snow is dry
+#endif
+#ifdef VALLEY
+      F=mix(F,dot(F,LW)*vec3(.92,1.02,.96),.45*w)*mix(1.,.56,w); fine*=.5;
+#endif
+#ifdef VALLEY
+      F=mix(F,n.y*SNOW,smoothstep(-.30,.22,w-n.x-.16*fine));
+#else
+      F=mix(F,n.y*SNOW,smoothstep(-.12,.12,w-n.x-.16*fine)*(1.-water));
+#endif
+    }
+#ifdef LAKE
+    F*=1.+(blow-.22*uStorm.z*smoothstep(.03,.15,z))*.34*(1.-water)*smoothstep(.0,.25,(J.g-J.b)/max(J.g,1e-3));
+#endif
     vec3 amb=mix(uLand,uMount,mount); vec3 dir=uDirect*mix(1.,.95,mount);
     vec3 lit=F*(amb+dir);
+    if(uStorm.x>0.) lit+=F*vec3(.62,.70,.95)*uStorm.x*(.22+.50*exp(-pow((p.x-uStorm.y)/.34,2.)));
     // air between us and the mountains takes the colour of the sky at the horizon
     vec3 lowSky=sky(p,2.2,az), highSky=sky(p,16.,az); vec3 hz=mix(lowSky,highSky,uHaze.y); hz=mix(vec3(dot(hz,LW)),hz,uHaze.z);
     lit=lit*(1.-haze*.34)+hz*haze*uHaze.x;
@@ -142,37 +208,47 @@ void main(){
     // ---- the river: the sky, the towers upside down, and long trails of light
     float deep=(p.y-uGeo.y)/(1.-uGeo.y);
     if(water>.004){
-      float t=uTime, k=clamp(deep*2.4,0.,1.), far=1./(deep+.045);
+      float t=uFlow, k=clamp(deep*2.4,0.,1.), far=1./(deep+.045);
       vec2 q=vec2((p.x-.5)*2300.*mix(.32,.13,k),far*46.);
       float n1=vnoise(vec2(q.x*.55+t*.16,q.y*1.0-t*.75))-.5, n2=vnoise(vec2(q.x*1.7-t*.27,q.y*2.7+t*1.25))-.5, n3=vnoise(vec2(q.x*.12,q.y*.35-t*.10))-.5;
-      float wave=n1*.9+n2*.6+n3*.5;
+      float wave=n1*.9+n2*.6+n3*.5; wave*=1.+uStorm.z*.9; wave+=(vnoise(vec2(q.x*2.6,q.y*5.2-t*2.6))-.5)*(uStorm.z*.9+uAir.y*.8);
       float back=uGeo.y-(p.y-uGeo.y)*1.02-.004; float dy=wave*(.012+.030*k), dx=n2*(.0010+.0022*k);
       vec2 m=vec2(p.x+dx,(back-abs(dy)*1.3-uGeo.x)/(1.-uGeo.x));
-      vec4 T=textureLod(tLand,m,1.6+k*1.5); float mh=textureLod(tMask,m,0.).r; vec3 low=sky(p,3.+12.*k+wave*9.,az)+town*.8;
+      vec4 T=textureLod(tLand,m,1.6+k*1.5); float mh=textureLod(tMask,m,0.).r; vec3 low=mix(sky(p,3.+12.*k+wave*9.,az)+town*.8,dirt*.92,min(.95,grime*1.3));
       vec3 up=mix(low,T.rgb*(amb+dir)*.92*(1.-mh*.34)+low*mh*uHaze.x,T.a);
       vec3 trail=vec3(0.); for(int i=0;i<7;i++){ float f=float(i)/6.; trail+=textureLod(tLights,vec2(m.x,m.y-f*(.050+.10*k)-abs(n1)*.03),2.6).rgb*(1.-f*.72); }
-      up=mix(up,low,.30*(1.-uNight));                                                            // daylight on the water
+      up=mix(up,low,max(.30*(1.-uNight),.34*uAir.y+.30*uStorm.z));                                                            // daylight on the water
       float grazing=mix(.86,.46,sqrt(k)); vec3 body=vec3(.030,.050,.058)*(amb+dir*.6);
       vec3 wc=mix(body,up,grazing)*(1.+wave*.30);
       wc+=trail*uLights.x*uLights.z*(.36-.10*uLights.y)*(.55+1.5*smoothstep(-.35,.75,wave));
       float gx=p.x-uSun.x, gm=p.x-uMoon.x, sp=smoothstep(.10,.72,wave+.25*hash(floor(px*.5)+floor(t*6.))), gw=.010+k*.030;
       wc+=uSunTint*uGlitter*exp(-gx*gx/(gw*gw))*(.05+sp*1.6)*.6+uMoonTint*uMoonGlitter*exp(-gm*gm/(gw*gw*.7))*(.05+sp*1.2)*.7;
+      if(uStorm.x>0.) wc+=vec3(.50,.55,.74)*uStorm.x*(.05+.30*exp(-pow((p.x-uStorm.y)/.20,2.)))*(.7+.8*wave);
       lit=mix(lit,wc,water);
     }
 #endif
 #ifdef LAKE
     // ---- lake
-    float t=uTime, rip=texture(tRipple,lu).r*2.-1.; vec2 wq=vec2((p.x-.5)*s/uRes.x*90.,(p.y-uGeo.y)*900.);
+    float t=uFlow, rip=texture(tRipple,lu).r*2.-1.; vec2 wq=vec2((p.x-.5)*s/uRes.x*90.,(p.y-uGeo.y)*900.);
     float w1=vnoise(vec2(wq.x*1.1+t*.22,wq.y*1.7-t*.55))+vnoise(vec2(wq.x*2.7-t*.31,wq.y*3.9-t*.9))*.6-.8;
-    float wave=rip*1.4+w1*.35;
+    float wave=rip*1.4+w1*.35, chop=uStorm.z;
+    if(chop>0.){ float gust=smoothstep(.35,.75,vnoise(vec2(p.x*5.-t*.10,z*26.+t*.05))); wave+=chop*((vnoise(vec2(wq.x*.8+t*.9,wq.y*1.15-t*2.1))-.5)*1.9+(gust-.4)*.55); }
     float depth=clamp((p.y-uGeo.y-.035)/.10,0.,1.);
-    vec3 rf=mix(sky(p,5.,az),sky(p,20.,az),clamp(.42+wave*.30+depth*.35,0.,1.)); rf*=mix(.92,.72,depth)*(1.+rip*.22);
+    vec3 rf=mix(sky(p,5.,az),sky(p,20.,az),clamp(.42+wave*.30+depth*.35,0.,1.)); rf*=mix(.92,.72,depth)*(1.+rip*.22); rf*=mix(1.,.84+.17*wave,uDeck.x);                 // under a grey sky the waves show by their own dark sides
     // the mountains' dark reflection near the far shore
     float refl=smoothstep(.052,.0,p.y-uGeo.y-.035)*.0; rf*=1.-refl;
     vec3 wday=J*(amb+dir); vec3 wc=mix(rf,wday,.30*(1.-uFlat));
     float gx=(p.x-uSun.x), gm=(p.x-uMoon.x); float sp=smoothstep(.30,1.05,w1+rip*.8+.35*hash(floor(px*.5)+floor(t*6.))); 
     float gw=.012+depth*.05; wc+=uSunTint*uGlitter*exp(-gx*gx/(gw*gw))*(.10+sp*2.4);
     wc+=uMoonTint*uMoonGlitter*exp(-gm*gm/(gw*gw*.7))*(.05+sp*1.3);
+    if(uAir.y>0.){                                                                        // rings where the drops fall; farther out only their glitter
+      float Z=1.722/(z+.0014); vec2 g=vec2((p.x-.5)*Z/uGeo.z,Z)*1.5; float ring=0.;
+      for(int i=0;i<3;i++){ vec2 h2=g*(1.+float(i)*.31)+float(i)*17.3, k2=floor(h2); float r1=hash(k2+float(i)*5.1), beat=uTime*(.85+r1*.5)+r1*9., age=fract(beat), r2=hash(k2+floor(beat)*3.7);
+        vec2 at=vec2(hash(k2+r2*7.),hash(k2+r2*13.+2.))*.5+.25; float d=length(fract(h2)-at), R=age*.34; ring+=step(r2,uAir.y*.95)*sin((d-R)*62.)*exp(-pow((d-R)*13.,2.))*(1.-age)*smoothstep(.0,.08,age); }
+      float seen=smoothstep(60.,14.,Z), grain=(hash(floor(vec2(px.x*.55,px.y*1.1))+floor(uTime*15.))-.5);
+      wc*=1.+ring*.55*seen+grain*.16*uAir.y*(1.-seen*.7); wc=mix(wc,vec3(dot(wc,LW)),.18*uAir.y); }
+    if(uStorm.x>0.) wc+=vec3(.50,.55,.74)*uStorm.x*(.06+.36*exp(-pow((p.x-uStorm.y)/.22,2.)))*(.75+.5*wave);
+    wc*=1.-chop*.16;
     lit=mix(lit,wc,water);
 #endif
 #ifdef LAKE
@@ -183,7 +259,7 @@ void main(){
 #endif
 #ifdef VALLEY
     // ---- the fortress: torches that flicker all night, windows that light up and go dark one by one
-    vec2 fu=(p-uFort.xy)/uFort.zw, fe=smoothstep(vec2(0.),vec2(.10),fu)*smoothstep(vec2(1.),vec2(.90),fu); float inside=fe.x*fe.y, t=uTime;
+    vec2 fu=(p-uFort.xy)/uFort.zw, fe=smoothstep(vec2(0.),vec2(.10),fu)*smoothstep(vec2(1.),vec2(.90),fu); float inside=fe.x*fe.y, t=uFlow;
     vec3 ts=texture(tSwitch,fu).rgb; float sw=ts.r, late=fract(sw*7.13+.37), torch=step(sw,.045);
     float lamp=smoothstep(sw,sw+.012,uLights.x)*mix(1.-smoothstep(late,late+.012,uLights.y),1.,torch);
     float flick=.86+.30*(vnoise(vec2(t*4.7,fu.x*11.))-.5)+.24*(vnoise(vec2(t*11.3,fu.x*17.+5.))-.5);
@@ -197,7 +273,7 @@ void main(){
         float puffs=fbm(vec2(u*.055+f*4.,v*.043-t*.23)), tear=smoothstep(.22+min(v,200.)*.0011,.78,puffs);
         smoke+=exp(-k*k*1.1)*smoothstep(-2.,3.,v)*exp(-v/74.)*(.42+1.25*tear); }
     }
-    vec3 smokeC=mix(vec3(dot(air,LW)),air,.12)*min(.80,(dot(uMount,LW)*.70+.02)/max(dot(air,LW),1e-3))+uDirect*.05+vec3(.022,.010,.003)*uLights.x*uLights.z*smoothstep(1150.,1000.,q.y)*.5; smoke=clamp(smoke*.60,0.,.46);
+    vec3 smokeC=mix(vec3(dot(air,LW)),air,.12)*min(.80,(dot(uMount,LW)*.70+.02)/max(dot(air,LW),1e-3))+uDirect*.05+vec3(.022,.010,.003)*uLights.x*uLights.z*smoothstep(1150.,1000.,q.y)*.5; smoke=clamp(smoke*.60,0.,.46)*exp(-uAir.x*uAir.x*3.2);
     // ---- mist lies in the valley before the morning is warm: a flat, torn sheet seen from above, thin near us
     float mi=0.;
     if(uMist>.002){
@@ -214,6 +290,22 @@ void main(){
     vec3 mc=mix(lowSky,highSky,.80); mc=mix(vec3(dot(mc,LW)),mc,.58); mc=mix(mc,vec3(dot(mc,LW))*uMount/max(dot(uMount,LW),1e-3),.35); mc*=min(.92,(dot(uMount,LW)*1.05+.034)/max(dot(mc,LW),1e-3)); mc+=uDirect*.12;
     lit=mix(lit,mc,clamp(mi*uMist*.92,0.,.88));
     }
+#endif
+    // ---- what lies between: fog, or the rain itself, takes the far things first
+    if(uAir.x>0.){
+#ifdef LAKE
+      float Z=mix(1.722/(z+.0036),3200.,mount), thick=.0080+.0150*uAir.x*uAir.x;
+#endif
+#ifdef CITY
+      float up3=max(uGeo.y-p.y,0.)*6., Z=water>.5?620.*.010/(z+.010):(900.+4600.*max(haze-.15,0.))*(.62+1.7*up3*up3*uAir.x), thick=.0021;
+#endif
+#ifdef VALLEY
+      vec2 fu2=clamp(lu,.002,.998)*.5; float Z=40.*exp2(texture(tSnow,vec2(.5+fu2.x,.66667+fu2.y*.66667)).r*7.5)*(1.+.7*(fbm(vec2(p.x*9.+uFlow*.004,p.y*16.))-.47)*uAir.x), thick=mix(.0032,.00125,uAir.x*uAir.x);
+#endif
+      lit=mix(fogC,lit,exp(-uAir.x*uAir.x*thick*Z));
+    }
+#ifdef CITY
+    if(grime>0.){ float Z=water>.5?.55*.010/(z+.010):.9+4.6*max(haze-.15,0.); lit=mix(dirt,lit,exp(-grime*Z*1.05*mix(.45,1.,layer))); }
 #endif
     c=mix(skyc,lit,L.a);
 #ifdef VALLEY
@@ -236,14 +328,16 @@ void main(){
   // ---- the near hill: grass that leans when the wind passes, and a flat rock
   vec2 hu=(p-uHill.xy)/uHill.zw; if(uWind.y<0.) hu.x=1.-hu.x;
   float on=step(0.,hu.x)*step(-.01,hu.y); hu.x=min(hu.x,2.-hu.x);
-  { vec3 soft=textureLod(tHill,hu,3.).rgb; float grass=smoothstep(.38,.62,(soft.r-soft.b)/max(soft.r,1e-3)), w=uTime;
+  { vec3 soft=textureLod(tHill,hu,3.).rgb; float grass=smoothstep(.38,.62,(soft.r-soft.b)/max(soft.r,1e-3)), w=uFlow;
     float gust=vnoise(vec2(hu.x*5.-w*.62*uWind.y,hu.y*3.6+w*.10)); gust=smoothstep(.35,.95,gust);
     float sway=(gust*1.5+(vnoise(vec2(hu.x*64.+w*1.9,hu.y*48.))-.5)*(.6+gust*1.5))*.00062*grass*uWind.x;
     vec4 G=texture(tHill,hu+vec2(sway,0.)); float a=G.a*on;
     if(a>.002){
       vec3 J=G.rgb; float ld=log2(max(dot(J,LW),2e-4)), hb=log2(max(dot(textureLod(tHill,hu,5.5).rgb,LW),2e-3));
       vec3 F=J*exp2(mix(ld,mix(hb,-3.55,.8)+(ld-hb)*.86,uFlat)-ld)*(1.+.16*(gust-.35)*grass*uWind.x); F=mix(F,dot(F,LW)*vec3(.80,.98,1.22),uNight*.62);
-      vec3 g=F*(uLand+uDirect); g+=uSunTint*uDisc*(.05*exp(-sd*9.)+.10*exp(-sd*30.));
+      F*=mix(vec3(1.),vec3(.76,.78,.80),uAir.z);
+      if(uAir.w>0.){ vec2 n=winter(tHillSnow,hu+vec2(sway,0.)); F=mix(F*mix(vec3(1.),vec3(1.22,1.06,.86),uAir.w),n.y*SNOW,smoothstep(-.12,.12,uAir.w-n.x-.14*clamp(ld-log2(max(dot(soft,LW),2e-4)),-.8,.8))); }
+      vec3 g=F*(uLand+uDirect+vec3(.62,.70,.95)*uStorm.x*.20); g+=uSunTint*uDisc*(.05*exp(-sd*9.)+.10*exp(-sd*30.));
       c=mix(c,g,a);
     } }
 #endif
@@ -269,6 +363,6 @@ void main(){
   float ext=exp(-.10/max(sin(alt)+.02,.02)); gl_PointSize=uPx*clamp(2.2+2.7*pow(f,.38),2.4,8.); vA=uObs.z*clamp(pow(f,.27)*2.1,.12,2.8)*tw*ext;
   vC=mix(vec3(.70,.80,1.),vec3(1.,.80,.58),clamp(bv/1.6,0.,1.)); }`;
 export const STAR_FRAG = `#version 300 es
-precision highp float; in float vA; in vec3 vC; in vec2 vP; out vec4 o; uniform sampler2D tLand,tCloud; uniform vec4 uGeo; uniform vec3 uClouds; uniform float uCloudX,uCloudAmt; uniform vec4 uMoonS;
+precision highp float; in float vA; in vec3 vC; in vec2 vP; out vec4 o; uniform sampler2D tLand,tCloud; uniform vec4 uGeo; uniform vec3 uClouds; uniform float uCloudX; uniform vec2 uCloudAmt; uniform vec4 uMoonS;
 void main(){ vec2 q=gl_PointCoord*2.-1.; float d=dot(q,q); float a=(exp(-d*4.6)+.10*exp(-d*1.6))*step(d,1.)*vA; float ly=(vP.y-uGeo.x)/(1.-uGeo.x); if(ly>0.) a*=1.-texture(tLand,vec2(vP.x,ly)).a;
-  a*=1.-min(texture(tCloud,vec2(vP.x/.88+uCloudX,(vP.y-uClouds.x)/uClouds.y)).r*uCloudAmt*1.2,1.); vec2 m=(vP-uMoonS.xy)*vec2(1.,1./uClouds.z); if(uMoonS.z>0.) a*=smoothstep(uMoonS.z,uMoonS.z*1.25,length(m)); vec3 k=vC*a; o=vec4(k*k*1.15+k*.05,0.); }`;
+  float cy=(vP.y-uClouds.x)/uClouds.y; a*=1.-min(texture(tCloud,vec2(vP.x/.88+uCloudX,cy)).r*uCloudAmt.x*1.2,1.); if(uCloudAmt.y>0.) a*=1.-min(texture(tCloud,vec2(.31-vP.x/.66+uCloudX*1.6,cy*.90+.07)).r*uCloudAmt.y*1.2,1.); vec2 m=(vP-uMoonS.xy)*vec2(1.,1./uClouds.z); if(uMoonS.z>0.) a*=smoothstep(uMoonS.z,uMoonS.z*1.25,length(m)); vec3 k=vC*a; o=vec4(k*k*1.15+k*.05,0.); }`;

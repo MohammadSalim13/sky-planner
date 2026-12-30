@@ -1,16 +1,19 @@
 // The picture: one photograph, relit for this minute, drawn into a texture that the glass then bends.
 import { VERT, FRAG, STAR_VERT, STAR_FRAG } from "./landscape.js";
-import { setTable, lightFor, skyColour } from "./light.js";
+import { setTable, lightFor, underWeather, skyColour } from "./light.js";
 import { PLACES, place, usePlace, cover, sunPlace, moonPlace } from "./place.js";
 
 const RAD = Math.PI / 180;
 const MAX_WIDTH = 3072; // the photo has no more detail than this
+const CLEAR = { cloud: null, deck: 0, heavy: 0, rain: 0, snow: 0, wet: 0, white: 0, fog: 0, wind: 0, storm: 0, smog: 0 }; // when the weather outside has no say
 // The pictures only one place has: [name in the drawing program, file, options]
 const OWN = {
   lake: [["tRipple", "ripple.webp"]],
   city: [["tLights", "lights.avif", { srgb: true, mip: true }], ["tSwitch", "switch.webp", { exact: true }]],
   valley: [["tLights", "lights.webp", { srgb: true, mip: true }], ["tSwitch", "switch.webp", { exact: true }], ["tHill", "hill.avif", { srgb: true, mip: true }]],
 };
+// What the weather needs to know of each place: how its ground looks in winter, and how far things are. Fetched the first time it is needed.
+const WINTER = { lake: [["tSnow", "snow.avif"]], city: [["tSnow", "snow.avif"]], valley: [["tSnow", "snow.avif"], ["tHillSnow", "hillsnow.avif"]] };
 
 export class Stage {
   constructor(canvas) {
@@ -118,6 +121,12 @@ export class Stage {
     this.picture = this.target(1, 1);
   }
 
+  winter(view) {
+    if (view.winter) return;
+    view.winter = "asked";
+    Promise.all(WINTER[view.name].map(async ([uniform, file]) => [uniform, await this.image(PLACES[view.name].folder + file)])).then((textures) => { view.winter = textures; this.changed?.(); }, () => { view.winter = null; });
+  }
+
   // Everything one place needs. It can be asked for early, when someone only points at the place's small picture,
   // and the last place stays in memory, so going back is immediate. Older ones are let go.
   prepare(name) {
@@ -141,7 +150,7 @@ export class Stage {
     old?.then((view) => {
       if (this.view === view) { this.ready.set(name, old); return; } // someone went there in the meantime
       this.gl.deleteProgram(view.main.p);
-      for (const [, texture] of view.textures) this.gl.deleteTexture(texture);
+      for (const [, texture] of [...view.textures, ...(Array.isArray(view.winter) ? view.winter : [])]) this.gl.deleteTexture(texture);
     }, () => {});
   }
   // Moves to a place once its pictures are here; the old view stays until then.
@@ -230,7 +239,8 @@ export class Stage {
     const day = Math.min(1, Math.max(0, (st.sunAlt - 12) / 14));
     const from = ([x, y]) => unit([(x - 0.5) / f, (horizon - y) / (f * aspect), -1]);
     const front = unit([-0.5, 1.1, 0.45]);
-    const near = skyColour(5, 22, st.sunAlt).map((v, i) => v * light.sunK + light.nightLo[i] + light.moonUp * [0.030, 0.038, 0.055][i]);
+    const open = skyColour(5, 22, st.sunAlt).map((v, i) => v * light.sunK + light.nightLo[i] + light.moonUp * [0.030, 0.038, 0.055][i]);
+    const near = open.map((v, i) => v + (light.deckC[i] - v) * light.shut); // under closed clouds the light comes from them
     return {
       sunDir: unit(from(sunPlace(st.sunAlt, st.sunPart, this.rise)).map((v, i) => v * (1 - day) + front[i] * day)),
       moonDir: from(moonPlace(st.moonAlt, st.moonAcross)),
@@ -243,7 +253,8 @@ export class Stage {
   draw(st, time, band) {
     const { gl, geo, picture, view: { main: { p, u } } } = this;
     const { width: W, height: H } = picture;
-    const light = (this.light = lightFor(st.sunAlt, st.moonAlt, st.moonLit, st.evening));
+    const look = !st.look ? CLEAR : this.view.name === "city" ? st.look : { ...st.look, smog: 0 }; // only a city has dirty air
+    const light = (this.light = underWeather(lightFor(st.sunAlt, st.moonAlt, st.moonLit, st.evening), look, st.sunAlt, this.view.name === "city" ? 0.35 + 0.65 * st.lamps.on * (1 - 0.6 * st.lamps.bed) : 0));
     const cover = this.cover(W, H);
     gl.bindFramebuffer(gl.FRAMEBUFFER, picture.buffer);
     gl.viewport(0, 0, W, H);
@@ -264,12 +275,30 @@ export class Stage {
     gl.activeTexture(gl.TEXTURE8);
     gl.bindTexture(gl.TEXTURE_3D, this.sky);
     gl.uniform1i(u.tSky, 8);
+    // Until these pictures are here the ground stays as it is.
+    if (look.white > 0 || (look.fog > 0 && this.view.name === "valley")) this.winter(this.view);
+    const known = Array.isArray(this.view.winter);
+    const white = known ? look.white : 0;
+    const fog = known || this.view.name !== "valley" ? look.fog : 0;
+    for (const [i, name] of ["tSnow", "tHillSnow"].entries()) {
+      if (!u[name]) continue;
+      gl.uniform1i(u[name], 9 + i);
+      if (known) { gl.activeTexture(gl.TEXTURE9 + i); gl.bindTexture(gl.TEXTURE_2D, this.view.winter[i][1]); }
+    }
     const sun = (this.sunAt = sunPlace(st.sunAlt, st.sunPart, this.rise));
     const moon = (this.moonAt = moonPlace(st.moonAlt, st.moonAcross));
     const low = Math.max(0, 1 - Math.max(0, st.moonAlt) / 14); // a low moon is yellower
+    const cloud = look.cloud === null ? st.cloudAmt : Math.min(1, look.cloud * 1.15);
+    const more = look.cloud === null ? 0 : Math.max(0, look.cloud * 2.3 - 1.4);
+    const blown = st.blown ?? [0, 0];
+    const cloudX = st.cloudX + (geo.drift ?? 0) + blown[0] * 0.33;
     gl.uniform2f(u.uRes, W, H);
     gl.uniform4f(u.uCover, ...cover);
     gl.uniform1f(u.uTime, time);
+    gl.uniform4f(u.uDeck, look.deck, look.heavy, blown[0] % 512, blown[1] % 512);
+    gl.uniform3fv(u.uDeckC, light.deckC);
+    gl.uniform4f(u.uAir, fog, look.rain, look.wet, white);
+    gl.uniform4f(u.uStorm, st.flash?.[0] ?? 0, st.flash?.[1] ?? 0.5, look.wind, this.view.name === "city" ? look.smog : 0);
     gl.uniform4f(u.uGeo, geo.y0, geo.horizon, geo.f, geo.glow);
     gl.uniform2f(u.uClouds, ...geo.clouds);
     gl.uniform3f(u.uSun, sun[0], sun[1], light.sunIndex);
@@ -280,7 +309,7 @@ export class Stage {
     gl.uniform4f(u.uMoonDisc, 0.0105, st.moonPhase * 2 * Math.PI, st.moonTilt, st.moonAlt > -1.5 ? light.moonOn : 0);
     gl.uniform3f(u.uMoonTint, 1, 0.95 - 0.16 * low, 0.87 - 0.42 * low);
     for (const [name, value] of [["uNightHi", light.nightHi], ["uNightLo", light.nightLo], ["uLand", light.amb], ["uMount", light.mount], ["uDirect", light.sun], ["uCloudLit", light.cloudLit], ["uCloudAmb", light.cloudAmb], ["uHaze", light.haze]]) gl.uniform3fv(u[name], value);
-    for (const [name, value] of [["uFlat", light.flat], ["uCloudX", st.cloudX + (geo.drift ?? 0)], ["uCloudAmt", st.cloudAmt], ["uNight", light.night], ["uTwi", light.twilight], ["uMist", geo.mist?.(st.sunAlt, st.evening) ?? light.mist], ["uGlitter", light.glitter], ["uMoonGlitter", light.moonGlitter], ["uSat", light.sat]]) gl.uniform1f(u[name], value);
+    for (const [name, value] of [["uFlat", light.flat], ["uCloudX", cloudX], ["uCloudAmt", cloud], ["uCloud2", more], ["uFlow", st.flow ?? time], ["uNight", light.night], ["uTwi", light.twilight], ["uMist", Math.max(geo.mist?.(st.sunAlt, st.evening) ?? light.mist, look.fog ** 2) * (1 - 0.8 * Math.max(look.rain, look.wind))], ["uGlitter", light.glitter], ["uMoonGlitter", light.moonGlitter], ["uSat", light.sat]]) gl.uniform1f(u[name], value);
     const dim = this.view.name === "city" ? 0.30 : 1; // a town hides most of the stars
     gl.uniform3f(u.uStars, st.sidereal, st.lat * RAD, light.stars * light.dark * (dim < 1 ? 0 : 1));
     if (u.uLights) gl.uniform4f(u.uLights, st.lamps.on, st.lamps.bed, 0.92, light.night * (0.55 + 0.45 * st.lamps.on * (1 - 0.6 * st.lamps.bed)));
@@ -307,8 +336,8 @@ export class Stage {
       gl.uniform4f(s.u.uObs, st.sidereal, st.lat * RAD, light.stars * dim, st.still ? 0 : 1);
       gl.uniform1f(s.u.uTime, time);
       gl.uniform1f(s.u.uPx, Math.max(1, this.scale * 0.92));
-      gl.uniform1f(s.u.uCloudX, st.cloudX + (geo.drift ?? 0));
-      gl.uniform1f(s.u.uCloudAmt, st.cloudAmt);
+      gl.uniform1f(s.u.uCloudX, cloudX);
+      gl.uniform2f(s.u.uCloudAmt, cloud, more);
       gl.uniform4f(s.u.uMoonS, moon[0], moon[1], st.moonAlt > -1.5 ? 0.0105 : 0, 0);
       gl.drawArrays(gl.POINTS, 0, this.starCount);
       gl.disable(gl.BLEND);

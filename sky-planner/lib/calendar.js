@@ -1,5 +1,6 @@
-// Shamsi (Solar Hijri) and Gregorian calendars.
+// Shamsi (Solar Hijri), Gregorian and Ghamari (lunar Hijri) calendars.
 // Days are passed around as Gregorian keys, "2026-12-29", in the person's own time zone.
+import { toGhamari, fromGhamari, ghamariLength } from "./ghamari.js";
 
 const div = (a, b) => Math.trunc(a / b);
 const mod = (a, b) => a - Math.trunc(a / b) * b;
@@ -95,6 +96,10 @@ const MONTHS = {
     fa: ["ژانویه", "فوریه", "مارس", "آوریل", "مه", "ژوئن", "ژوئیه", "اوت", "سپتامبر", "اکتبر", "نوامبر", "دسامبر"],
     latin: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
   },
+  ghamari: {
+    fa: ["محرم", "صفر", "ربیع‌الاول", "ربیع‌الثانی", "جمادی‌الاول", "جمادی‌الثانی", "رجب", "شعبان", "رمضان", "شوال", "ذی‌القعده", "ذی‌الحجه"],
+    latin: ["Muharram", "Safar", "Rabi I", "Rabi II", "Jumada I", "Jumada II", "Rajab", "Sha’ban", "Ramadan", "Shawwal", "Dhu al-Qa’dah", "Dhu al-Hijjah"],
+  },
 };
 const DAYS = {
   fa: ["یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"],
@@ -109,31 +114,32 @@ export const toPersianDigits = (value) => String(value).replace(/\d/g, (d) => "�
 export const toLatinDigits = (value) =>
   String(value).replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
 
+// The three calendars: from a count of days since 1970 to year, month and day, and back.
+const KINDS = {
+  shamsi: { from: (n) => { const g = fromSerial(n); return toShamsi(g.y, g.m, g.d); }, to: (y, m, d) => { const g = toGregorian(y, m, d); return serial(g.y, g.m, g.d); }, length: (y, m) => (m <= 6 ? 31 : m <= 11 ? 30 : isShamsiLeap(y) ? 30 : 29) },
+  gregorian: { from: fromSerial, to: serial, length: (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate() },
+  ghamari: { from: toGhamari, to: fromGhamari, length: ghamariLength },
+};
 // One calendar, as the interface sees it. `persian` means Persian names and digits, right to left.
 export function calendar(kind, persian = kind === "shamsi") {
-  const shamsi = kind === "shamsi";
+  const { from, to, length } = KINDS[kind];
+  const eastern = kind !== "gregorian" || persian; // the week begins on Saturday and rests on Friday
   const digits = persian ? toPersianDigits : String;
   const months = MONTHS[kind][persian ? "fa" : "latin"];
   const names = DAYS[persian ? "fa" : "latin"];
-  const parts = (key) => {
-    const g = parseKey(key);
-    return shamsi ? toShamsi(g.y, g.m, g.d) : g;
-  };
-  const key = (y, m, d) => makeKey(shamsi ? toGregorian(y, m, d) : { y, m, d });
+  const parts = (key) => { const { y, m, d } = parseKey(key); return from(serial(y, m, d)); };
+  const key = (y, m, d) => makeKey(fromSerial(to(y, m, d)));
   return {
     kind,
     persian,
     dir: persian ? "rtl" : "ltr",
     lang: persian ? "fa" : "en",
     digits,
-    weekStart: shamsi || persian ? 6 : 1,
-    restDay: shamsi || persian ? 5 : 0,
+    weekStart: eastern ? 6 : 1,
+    restDay: eastern ? 5 : 0,
     parts,
     key,
-    monthLength(y, m) {
-      if (!shamsi) return new Date(Date.UTC(y, m, 0)).getUTCDate();
-      return m <= 6 ? 31 : m <= 11 ? 30 : isShamsiLeap(y) ? 30 : 29;
-    },
+    monthLength: length,
     shift: (y, m, by) => {
       const n = y * 12 + (m - 1) + by;
       return { y: Math.floor(n / 12), m: ((n % 12) + 12) % 12 + 1 };
@@ -150,6 +156,7 @@ export function calendar(kind, persian = kind === "shamsi") {
       const p = parts(k);
       return p.y === parts(near).y ? this.short(k) : `${this.short(k)} ${digits(p.y)}`;
     },
+    weekdayName: (k) => names[weekday(k)],
     brief: (k) => (persian ? names[weekday(k)] : names[weekday(k)].slice(0, 3)),
     named(k) {
       return `${names[weekday(k)]}${persian ? "" : ","} ${this.short(k)}`;

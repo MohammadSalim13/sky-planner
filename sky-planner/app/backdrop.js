@@ -3,20 +3,25 @@ import { Stage } from "../scene/stage.js";
 import { Glass } from "../scene/glass.js";
 import { Wildlife } from "../scene/wildlife.js";
 import { Visitors } from "../scene/visitors.js";
+import { drawBolt } from "../scene/lightning.js";
 import { PLACES, place, usePlace, cover, sunPlace, GROW } from "../scene/place.js";
 import { sunHeight, sunTimes, moonState } from "../lib/sun.js";
 import { Spring, stepSprings, anyMoving, onWake, calm } from "./motion.js";
+import { Outside } from "./outside.js";
 
 const MINUTE = 60000;
+const NO_LIGHT = { deckC: [0, 0, 0], amb: [0, 0, 0], sun: [0, 0, 0], night: 0, town: 0 };
 
 const ease = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 // The windows of a town or a fortress: the first ones light up a little before sunset, most are dark by two in the morning, and some are lit again before sunrise.
 const EARLY = { city: 2.5, valley: 3.5 }; // degrees of the sun above the horizon
-function lamps(now, height, scene) {
+function lamps(now, height, scene, look) {
   const sunAlt = height - (EARLY[scene] ?? 0);
   const date = new Date(now);
   const since = (date.getHours() + date.getMinutes() / 60 + 12) % 24; // hours since noon
-  return { on: 0.84 * ease(1.4, -7.5, sunAlt), bed: 0.74 * ease(10.4, 14.4, since) * (1 - 0.8 * ease(17, 18.8, since)) };
+  // On a dark day some are lit at noon.
+  const gloom = look ? Math.max(0.34 * look.deck * ease(0.3, 0.9, look.heavy), 0.22 * look.fog, 0.2 * ease(0.4, 1, look.smog)) : 0;
+  return { on: Math.max(gloom, 0.84 * ease(1.4, -7.5, sunAlt)), bed: 0.74 * ease(10.4, 14.4, since) * (1 - 0.8 * ease(17, 18.8, since)) };
 }
 
 export class Backdrop {
@@ -38,6 +43,8 @@ export class Backdrop {
     this.quality = 1;
     this.slow = 0;
     this.time = Math.random() * 300;
+    this.rolling = this.time; // the same seconds, but quicker in the wind: for water, mist, smoke and grass
+    this.outside = new Outside();
     this.at = this.fullAt = this.bandAt = this.actedAt = 0;
     this.actors = { sky: false, any: false };
     this.live = false;
@@ -131,6 +138,9 @@ export class Backdrop {
 
   sky(now) {
     const { lat, lng } = this.city;
+    const cloudAmt = 0.82 + 0.18 * Math.sin(now / 3.1e6);
+    this.outside.aim(now, cloudAmt, this.travelling);
+    const look = this.outside.look();
     const times = sunTimes(now, lat, lng);
     const moon = moonState(now, lat, lng);
     const south = lat >= 0 ? 1 : -1; // where the sun travels across the north, morning is on the right
@@ -139,8 +149,8 @@ export class Backdrop {
       sunAlt: sunHeight(now, lat, lng), sunPart: south > 0 ? (now - times.sunrise) / (times.sunset - times.sunrise) : 1 - (now - times.sunrise) / (times.sunset - times.sunrise),
       moonAlt: moon.height, moonAcross: moon.across * south, moonLit: moon.lit, moonPhase: moon.phase, moonTilt: moon.tilt,
       evening: now > (times.sunrise + times.sunset) / 2, // mist belongs to the morning
-      lamps: lamps(now, sunHeight(now, lat, lng), this.scene),
-      cloudX: ((now / 1000) * 0.000035) % 1, cloudAmt: 0.82 + 0.18 * Math.sin(now / 3.1e6),
+      lamps: lamps(now, sunHeight(now, lat, lng), this.scene, look),
+      cloudX: ((now / 1000) * 0.000035) % 1, cloudAmt, look, blown: this.outside.blown,
     };
   }
   applySky(sky) {
@@ -159,6 +169,8 @@ export class Backdrop {
     this.raf = 0;
     if (!this.live) return;
     const gap = Math.max(0, at - this.at);
+    const late = this.due ? at - this.due : 0; // how long this frame had to wait for the one before it
+    this.due = 0;
     const seconds = Math.min(0.12, gap / 1000);
     this.at = at;
     if (this.size !== `${innerWidth}x${innerHeight}`) { this.resize(); this.full = true; }
@@ -171,13 +183,26 @@ export class Backdrop {
     const alone = at - this.surfaces.touched > (this.actors.any ? 300000 : 45000) && !this.showing && !this.elsewhere;
     if (this.flow.target !== (alone ? 0 : 1)) this.flow.to(alone ? 0 : 1, { response: alone ? 4 : 1.2 });
     const calmed = this.flow.value < 0.01 && alone;
-    const windy = place.hill && this.moving && !this.simple && !alone && (this.showing || this.actors.any) ? 1 : 0;
+    const { outside } = this;
+    const blowing = outside.on ? outside.parts.wind.value : 0;
+    const windy = place.hill && this.moving && !this.simple && !alone && (this.showing || this.actors.any || blowing > 0.15) ? 1 : 0;
     if (this.wind.target !== windy) this.wind.to(windy);
-    const fullEvery = this.travelling || this.actors.sky || this.fade.value < 1 ? 24 : !this.moving || this.simple || calmed ? MINUTE : night ? 180 : 1000;
+    // Rain and snow go on for five minutes after the last touch, then they thin out and the computer rests.
+    const left = at - this.surfaces.touched > 300000 && !this.showing && !this.elsewhere ? 0 : 1;
+    if (outside.rest.target !== left) outside.rest.to(left, { response: left ? 1 : 5 });
+    if (this.moving) outside.step(seconds, !this.simple && !this.covered && left === 1);
+    const falls = Boolean(this.last && !this.simple && this.moving && outside.falling(this.last.look, this.stage.light ?? NO_LIGHT));
+    const fullEvery = this.travelling || this.actors.sky || this.fade.value < 1 || outside.bolt ? 24 : outside.changing ? 40 : !this.moving || this.simple || calmed ? MINUTE : Math.min(night ? 180 : 1000, outside.pace);
     const bandEvery = !this.moving || this.simple || calmed || this.covered ? Infinity : this.actors.any ? 28 : document.hasFocus() ? 40 : 90;
+    // What falls is drawn on the way to the screen, so only that has to be quick.
+    const fallEvery = !falls || this.covered ? Infinity : this.showing ? 0 : alone ? 60 : document.hasFocus() ? 28 : 50;
     const paint = this.full || at - this.fullAt >= fullEvery ? "full" : at - this.bandAt >= bandEvery ? "band" : null;
     if (paint) {
-      if (this.moving) this.time = (this.time + Math.min(0.2, (at - this.bandAt) / 1000) * Math.max(0, this.flow.value)) % 3600;
+      if (this.moving) {
+        const passed = Math.min(0.2, (at - this.bandAt) / 1000) * Math.max(0, this.flow.value);
+        this.time = (this.time + passed) % 3600;
+        this.rolling = (this.rolling + passed * (1 + 1.5 * blowing)) % 3600;
+      }
       this.paint(paint, at);
     }
     if (!this.simple) {
@@ -185,11 +210,15 @@ export class Backdrop {
       this.glass.show(this.surfaces.slabs(), this.look(), this.density);
     } else { this.surfaces.apply(); if (paint) this.glass.show([], this.look(), this.density); }
     if (!this.painted) { this.painted = true; document.body.classList.add("painted"); setTimeout(() => this.savePoster(), 1500); }
-    this.watchSpeed(gap);
+    this.watchSpeed(gap, falls ? late : 0);
     this.onFrame?.(at);
 
-    if (anyMoving() || this.playing || this.actors.sky || this.surfaces.sizing) this.request();
-    else this.timer = setTimeout(() => this.request(), Math.max(4, Math.min(fullEvery - (performance.now() - this.fullAt), bandEvery - (performance.now() - this.bandAt), MINUTE)));
+    if (anyMoving() || this.playing || this.actors.sky || this.surfaces.sizing || fallEvery === 0) this.request();
+    else {
+      const rest = Math.max(4, Math.min(fullEvery - (performance.now() - this.fullAt), bandEvery - (performance.now() - this.bandAt), fallEvery - (performance.now() - at), MINUTE));
+      this.due = performance.now() + rest;
+      this.timer = setTimeout(() => this.request(), rest);
+    }
   };
 
   paint(kind, at) {
@@ -198,9 +227,13 @@ export class Backdrop {
     if (kind === "full" || !this.last) { this.applySky(this.sky(this.now())); this.fullAt = at; this.full = false; }
     this.bandAt = at;
     const st = this.last;
-    st.wind = this.wind.value;
-    const light = stage.draw(st, this.time, kind === "full" ? null : place.moves[this.actors.any || st.wind > 0.01 ? 1 : 0]);
+    const blowing = st.look?.wind ?? 0;
+    st.look &&= this.outside.look();
+    Object.assign(st, { wind: this.wind.value * (1 + 1.7 * blowing), flow: this.rolling, flash: this.outside.flash });
+    const light = stage.draw(st, this.time, kind === "full" ? null : place.moves[blowing > 0.1 ? 2 : this.actors.any || st.wind > 0.01 ? 1 : 0]);
     stage.done();
+    const { bolt } = this.outside;
+    if (bolt?.lines.length && st.flash[0] > 0.03) drawBolt(stage, bolt.lines.map(({ part, ...line }) => { const [from, to] = part.map(([x, y]) => { const at = stage.spot(x, y); return [at.x, at.y]; }); return { ...line, from, to }; }), st.flash[0] * 1.3);
     // ---- animals
     const cover = stage.cover(W, H);
     const [s, fx] = cover;
@@ -208,7 +241,7 @@ export class Backdrop {
     const since = this.actedAt ? Math.min(0.12, (at - this.actedAt) / 1000) : 0;
     this.actedAt = at;
     this.visitors.scene = stage.view.name;
-    const out = this.visitors.update(since, (row) => place.metre?.(row) ?? 1, { now: this.now(), sunrise: st.times.sunrise, sunAlt: st.sunAlt, showing: this.showing, playing: this.elsewhere, still: !this.moving || this.simple, view, lean: this.lean });
+    const out = this.visitors.update(since, (row) => place.metre?.(row) ?? 1, { now: this.now(), sunrise: st.times.sunrise, sunAlt: st.sunAlt, showing: this.showing, playing: this.elsewhere, still: !this.moving || this.simple, view, lean: this.lean, look: st.look });
     this.actors = { sky: out.sky, any: out.animals.length + out.boats.length > 0 };
     if (out.animals.length || out.birds.length || out.lines.length || out.glows.length || out.boats.length) {
       const around = stage.surroundings(st, light);
@@ -234,13 +267,19 @@ export class Backdrop {
     const size = Math.hypot(...lean);
     const low = Math.max(0, 1 - Math.abs(st.sunAlt) / 9);
     const cool = st.sunAlt < -8 ? 1 : 0;
-    return { gain: this.eyes.value, top: this.top.value, pan: this.simple ? [0, 0] : this.surfaces.drift(), pointer: this.surfaces.light(), light: lean.map((v) => v / size), rim: [1 - 0.10 * cool, 1 - 0.07 * low - 0.04 * cool, 1 - 0.20 * low] };
+    const fall = this.simple || !this.moving ? null : this.outside.falling(st.look, this.stage.light);
+    // White words are lost on bright clouds, so the sky darkens a little around the clock.
+    const { deckC = [0, 0, 0], shut = 0 } = this.stage.light ?? {};
+    const bright = shut * (0.21 * deckC[0] + 0.72 * deckC[1] + 0.07 * deckC[2]);
+    const corner = [Math.min(0.7, 1.25 * Math.max(0, 1 - 0.3 / Math.max(bright, 0.01))), this.lean > 0 ? 1 : 0];
+    return { fall, corner, gain: this.eyes.value, top: this.top.value, pan: this.simple ? [0, 0] : this.surfaces.drift(), pointer: this.surfaces.light(), light: lean.map((v) => v / size), rim: [1 - 0.10 * cool, 1 - 0.07 * low - 0.04 * cool, 1 - 0.20 * low] };
   }
 
-  // Draws less finely if this computer can't keep up.
-  watchSpeed(gap) {
-    if (!(anyMoving() || this.playing || this.actors.sky) || gap > 200 || gap < 4) { this.slow = 0; return; }
-    this.slow = gap > 27 ? this.slow + 1 : Math.max(0, this.slow - 2);
+  // Draws less finely if this computer can't keep up: with a movement, or with the rain.
+  watchSpeed(gap, late) {
+    const moving = anyMoving() || this.playing || this.actors.sky;
+    if ((!moving && !late) || gap > 400 || gap < 4 || (moving && gap > 200)) { this.slow = 0; return; }
+    this.slow = (moving ? gap > 27 : late > 36) ? this.slow + 1 : Math.max(0, this.slow - 2);
     if (this.slow > 24 && this.quality > 0.45 && !localStorage.getItem("sky:gl")) { this.quality *= 0.78; if (this.quality < 0.65) this.density = Math.min(this.density, 1.5); this.slow = 0; this.resize(); this.full = true; }
   }
 
@@ -297,7 +336,7 @@ export class Backdrop {
   }
   // Follows the sun as it is dragged along its arc; let go and time runs back to now.
   drag(minutes) { this.ahead.to(minutes, minutes === 0 ? { response: 1.3, damping: 1 } : { response: 0.16, damping: 1 }); }
-  show(on) { this.showing = on; this.top.to(on || this.noTop ? 0 : 1); if (!on) this.lookAt(null); if (this.last) this.adapt(); if (this.visitors) { this.visitors.wait = null; if (!on) this.visitors.guest = null; } this.repaint(); }
+  show(on) { this.showing = on; this.top.to(on || this.noTop ? 0 : 1); if (!on) { this.lookAt(null); this.outside.sample = null; } if (this.last) this.adapt(); if (this.visitors) { this.visitors.wait = null; if (!on) this.visitors.guest = null; } this.repaint(); }
 
   // A small copy of the picture, shown at once the next time a tab opens.
   savePoster() {
@@ -346,6 +385,14 @@ export class Backdrop {
     this.resize();
     this.repaint();
   }
+  // weather: the forecast, or null. open: whether the picture shows it. dirty: whether a city shows its dirty air.
+  outdoors(now) {
+    if (Object.keys(now).every((name) => this.outside[name] === now[name])) return;
+    Object.assign(this.outside, now);
+    this.repaint();
+  }
+  // Another sky to look at while the planner is hidden (null: back to the weather outside).
+  under(sample) { this.outside.sample = sample; this.repaint(); }
   set({ city, theme, motion, amount }) {
     if (city) this.city = city;
     if (theme) this.theme = theme;

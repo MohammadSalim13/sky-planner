@@ -4,7 +4,7 @@ import { springEasing, calm } from "./motion.js";
 import { weekday, addDays } from "../lib/calendar.js";
 
 export const SPRING = springEasing(0.42, 0.72, 0.52);
-const MENU = springEasing(0.34, 0.78, 0.36);
+export const MENU = springEasing(0.34, 0.78, 0.36);
 const DIALOG = springEasing(0.36, 0.88, 0.34);
 const OUT = "cubic-bezier(0.4, 0, 0.7, 0.2)";
 const go = (node, frames, options) => (calm.on ? node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, direction: options.leaving ? "reverse" : "normal" }) : node.animate(frames, options));
@@ -13,11 +13,11 @@ function origin(node, from) {
   const box = node.getBoundingClientRect();
   return `${Math.round(from.left + from.width / 2 - box.left)}px ${Math.round(from.top + from.height / 2 - box.top)}px`;
 }
-function emerge(node, from, { size, easing, duration }) {
+export function emerge(node, from, { size, easing, duration }) {
   node.style.transformOrigin = origin(node, from);
   go(node, [{ transform: `scale(${size})`, opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0)", offset: 0.42 }, { transform: "none", opacity: 1, filter: "blur(0)" }], { duration, easing });
 }
-const sink = (node) => go(node, [{ transform: "none", opacity: 1 }, { transform: "scale(0.86)", opacity: 0, filter: "blur(6px)" }], { duration: 150, easing: OUT, fill: "forwards", leaving: true });
+export const sink = (node) => go(node, [{ transform: "none", opacity: 1 }, { transform: "scale(0.86)", opacity: 0, filter: "blur(6px)" }], { duration: 150, easing: OUT, fill: "forwards", leaving: true });
 
 // ---- floating pieces next to a control ----
 // Where the keyboard goes when a piece closes: back to its control, or to the same one of a row that was drawn again meanwhile.
@@ -91,7 +91,7 @@ export function monthCells(cal, view, { mark, selected, today, disabled, name })
   return [...Array.from({ length: lead }, () => h("i")), ...Array.from({ length }, (_, i) => {
     const key = addDays(first, i);
     const marks = mark?.(key) ?? {};
-    const classes = [weekday(key) === cal.restDay ? "rest" : "", marks.off ? "off" : "", key === today ? "current" : "", marks.busy ? "busy" : "", marks.cleared ? "cleared" : ""];
+    const classes = [weekday(key) === cal.restDay ? "rest" : "", marks.off ? "off" : "", key === today ? "current" : "", marks.busy ? "busy" : "", marks.cleared ? "cleared" : "", marks.noted ? "noted" : ""];
     return h("button", {
       type: "button", class: classes.filter(Boolean).join(" "), "data-key": key, tabindex: (reach ? key === reach : i === 0) ? "0" : "-1", "aria-pressed": String(key === selected),
       "aria-label": name(key), disabled: disabled?.(key), "data-tip": marks.event,
@@ -218,6 +218,7 @@ tip.popover = "manual";
 let tipTimer;
 let tipFor = null;
 let used = null; // just clicked: it stays quiet until the pointer has left it
+let usedAt = [0, 0];
 function hideTip() { clearTimeout(tipTimer); tipFor = null; if (tip.matches(":popover-open")) tip.hidePopover(); }
 function showTip(node) {
   if (!node.isConnected || !node.dataset.tip || document.querySelector(".menu")) return;
@@ -229,17 +230,21 @@ function showTip(node) {
   tip.style.top = `${box.top - own.height - 8 > 6 ? box.top - own.height - 8 : box.bottom + 8}px`;
   if (!calm.on) tip.animate([{ opacity: 0, transform: "scale(0.92)" }, { opacity: 1, transform: "none" }], { duration: 140, easing: "ease-out" });
 }
+// What changes under a pointer that rests where it clicked says nothing either.
+const rests = (event) => Math.hypot(event.clientX - usedAt[0], event.clientY - usedAt[1]) < 4;
+// The same button, drawn again after the click.
+const again = (node) => Boolean((node.id && node.id === used?.id) || (node.dataset.key && node.dataset.key === used?.dataset.key));
 addEventListener("pointerover", (event) => {
   let node = event.target.closest?.("[data-tip]") ?? null;
-  if (used && node?.id && node.id === used.id) used = node; // the same button, drawn again after the click
-  if (used && node !== used) used = null;
+  if (used && node && again(node)) used = node;
+  if (used && node !== used && !rests(event)) used = null;
   if (node === tipFor) return;
   const quick = tipFor !== null;
   hideTip();
-  if (!node || node === used || event.pointerType === "touch") return;
+  if (!node || used || event.pointerType === "touch") return;
   tipFor = node;
   tipTimer = setTimeout(() => showTip(node), quick ? 60 : 480);
 });
-addEventListener("focusin", (event) => { const node = event.target.closest?.("[data-tip]"); hideTip(); if (node && node.matches(":focus-visible")) { tipFor = node; tipTimer = setTimeout(() => showTip(node), 240); } });
-addEventListener("pointerdown", (event) => { used = event.target.closest?.("[data-tip]") ?? null; hideTip(); });
+addEventListener("focusin", (event) => { const node = event.target.closest?.("[data-tip]"); hideTip(); if (node && !again(node) && node.matches(":focus-visible")) { tipFor = node; tipTimer = setTimeout(() => showTip(node), 240); } });
+addEventListener("pointerdown", (event) => { used = event.target.closest?.("[data-tip]") ?? null; usedAt = [event.clientX, event.clientY]; hideTip(); });
 for (const name of ["keydown", "focusout", "blur"]) addEventListener(name, hideTip);

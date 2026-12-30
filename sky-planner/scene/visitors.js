@@ -283,6 +283,21 @@ const HOURS = {
     day: { eagle: 4, crows: 3, cranes: 2, fox: 2 },
   },
 };
+// Who stays at home in which weather. Clouds hide the stars and what flies above them, and nothing with wings likes a storm.
+function outdoors(names, look) {
+  if (!look) return names;
+  const { cloud, deck, fog, smog, rain, snow, wind, storm } = look;
+  const hidden = deck > 0.35 || cloud > 0.9 || fog > 0.3 || smog > 0.45; // the sky above the clouds
+  const blind = fog > 0.45 || smog > 0.75;
+  const wet = rain > 0.2 || snow > 0.5;
+  const wild = storm > 0.3 || rain > 0.75;
+  const away = {
+    meteor: hidden, satellite: hidden, plane: deck > 0.35 || fog > 0.3 || snow > 0.2, fireworks: blind || wet || wild, beacons: blind || wet, riders: wild,
+    owl: wet || fog > 0.6 || wind > 0.7, eagle: wet || blind || wind > 0.8, cranes: wet || blind || wind > 0.75, crows: wild || blind || rain > 0.4, gulls: wild || blind || rain > 0.5,
+    fox: wild, stag: wild, horses: wild || blind,
+  };
+  return Object.fromEntries(Object.entries(names).filter(([name]) => !away[name]));
+}
 // The evenings of the new year: 31 December and Nowruz.
 function festive(now) {
   const date = new Date(now); const evening = new Date(now - 4 * 60 * MINUTE); // until four in the morning it is still the same night
@@ -309,7 +324,7 @@ export class Visitors {
   call(name, now = Date.now()) { this.guest = { ...GUESTS[name](this.wild, this.view ?? [0, 1], this.lean, { dark: this.dark }), name }; }
 
   // dt in seconds; metre(row) gives screen widths per metre on the ground at a row of the photo.
-  update(dt, metre, { now, sunrise, sunAlt, showing, playing, still, view, lean = 0 }) {
+  update(dt, metre, { now, sunrise, sunAlt, showing, playing, still, view, lean = 0, look = null }) {
     this.view = view;
     this.lean = lean;
     this.awake += dt;
@@ -333,13 +348,16 @@ export class Visitors {
       if (!this.guest) {
         this.wait -= dt;
         if (this.wait <= 0) {
-          const hours = { ...HOURS[this.scene][sunAlt < -7 ? "night" : sunAlt < 3 ? "edge" : "day"] };
+          const hours = outdoors(HOURS[this.scene][sunAlt < -7 ? "night" : sunAlt < 3 ? "edge" : "day"], look && this.scene !== "city" ? { ...look, smog: 0 } : look);
           if (hours.fireworks && festive(now)) hours.fireworks = 14;
           delete hours[this.last];
           if (this.wolf) { delete hours.fox; delete hours.stag; }
+          const names = Object.keys(hours);
           let left = Math.random() * Object.values(hours).reduce((a, b) => a + b, 0);
-          this.last = Object.keys(hours).find((name) => (left -= hours[name]) <= 0) ?? Object.keys(hours)[0];
-          this.guest = { ...GUESTS[this.last](this.wild, view, lean, { dark: this.dark }), name: this.last };
+          if (names.length) {
+            this.last = names.find((name) => (left -= hours[name]) <= 0) ?? names[0];
+            this.guest = { ...GUESTS[this.last](this.wild, view, lean, { dark: this.dark }), name: this.last };
+          } else { this.last = null; this.wait = between(20, 40); } // nobody goes out in this: look again later
         }
       }
     } else if (!this.guest) this.wait = null;

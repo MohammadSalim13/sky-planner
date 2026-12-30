@@ -36,7 +36,7 @@ const NAMES = {
 const EVERY_YEAR = { "1/1": "nowruz", "1/2": "nowruzHoliday", "1/3": "nowruzHoliday", "1/4": "nowruzHoliday", "1/12": "republic", "1/13": "nature", "3/14": "khomeini", "3/15": "khordad", "11/22": "revolution", "12/29": "oil" };
 const BY_YEAR = {
   1405: { "1/25": "sadeq", "3/6": "adha", "3/14": "ghadir", "4/3": "tasua", "4/4": "ashura", "5/13": "arbaeen", "5/21": "prophetDeath", "5/22": "reza", "5/30": "askari", "6/8": "prophet", "8/22": "fatima", "10/2": "ali", "10/16": "mabath", "11/4": "mahdi", "12/9": "aliDeath", "12/19": "fitr", "12/20": "fitrHoliday" },
-  1406: { "1/14": "sadeq", "2/27": "adha", "3/4": "ghadir", "3/25": "tasua", "3/26": "ashura", "5/3": "arbaeen", "5/11": "prophetDeath", "5/12": "reza", "5/20": "askari", "5/29": "prophet", "8/11": "fatima", "9/21": "ali", "10/5": "mabath", "10/23": "mahdi", "11/28": "aliDeath", "12/8": "fitr", "12/9": "fitrHoliday" },
+  1406: { "1/14": "sadeq", "2/27": "adha", "3/4": "ghadir", "3/24": "tasua", "3/25": "ashura", "5/3": "arbaeen", "5/11": "prophetDeath", "5/12": "reza", "5/20": "askari", "5/29": "prophet", "8/11": "fatima", "9/21": "ali", "10/5": "mabath", "10/23": "mahdi", "11/28": "aliDeath", "12/8": "fitr", "12/9": "fitrHoliday" },
 };
 
 export function occasion(key, persian = false) {

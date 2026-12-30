@@ -48,6 +48,7 @@ To see the toolbar icon, click the puzzle piece in Chrome's toolbar and pin **Sk
 1. In the planner, open Settings and click **Save a backup**. It does not include photos you added from your computer.
 2. Download the new ZIP, unzip it, and copy the new files over the old ones in your `sky-planner` folder. Keep the folder in the same place.
 3. Open `chrome://extensions` and click the reload arrow on Sky Planner.
+4. Open Settings again: the version you are using is at the bottom, with a list of what is new.
 
 Don't click **Remove** to update it. That deletes your tasks, notes and photos.
 

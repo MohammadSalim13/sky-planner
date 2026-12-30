@@ -11,6 +11,7 @@ import { keep, start as startTimes, stop as stopTimes, signed, stopwatch, total 
 import { TINTS, statusOf, moveTo, progressOf, byDue, finishedAt } from "../lib/plan.js";
 import { $, h, s, icon, weatherIcon, swapIcon, label, rebuild } from "./dom.js";
 import { t, num, plural, words_, setLanguage, persian, cityName } from "./words.js";
+import { VERSIONS } from "./versions.js";
 import { calm } from "./motion.js";
 import { Surfaces } from "./surfaces.js";
 import { Backdrop } from "./backdrop.js";
@@ -1612,6 +1613,13 @@ function paintPlay() {
 const togglePlay = () => { hour = "now"; backdrop.play(!backdrop.playing); paintPlay(); paintNow(true); };
 
 // ================= Settings =================
+// The number comes from the manifest Chrome has loaded, so after an update it changes once the extension is reloaded.
+function versionLog() {
+  const open = (event) => { if (event.target.open) event.target.scrollIntoView({ block: "start", behavior: calm.on ? "auto" : "smooth" }); };
+  return h("details", { class: "group versions", id: "versions", ontoggle: open },
+    h("summary", { class: "setting" }, h("span", {}, `Sky Planner ${num(chrome.runtime.getManifest().version)}`), h("small", {}, t("whatsNew")), icon("down")),
+    h("ol", {}, ...VERSIONS.map((entry) => h("li", {}, h("b", {}, num(entry.version)), h("small", {}, cal.dated(entry.date, today)), h("ul", {}, ...entry[persian() ? "fa" : "en"].map((line) => h("li", { dir: "auto" }, line)))))));
+}
 function buildSettings() {
   const { city, script, clock24, newtab, reminders, motion, fahrenheit, lang, theme, glass } = state.settings;
   const row = (text, control) => h("label", { class: "setting" }, h("span", {}, text), control);
@@ -1683,6 +1691,7 @@ function buildSettings() {
     h("div", { class: "row" }, h("button", { type: "button", class: "button soft", id: "export", onclick: save }, icon("download"), t("saveBackup")), h("button", { type: "button", class: "button soft", id: "import", onclick: () => backupFile.click() }, icon("upload"), t("loadBackup")), backupFile),
     ask, h("p", { class: "status", id: "backup-status", role: "status" }),
     h("h3", {}, t("keysTitle")), h("ul", { class: "keys" }, ...words_("keyList").map(([key, does]) => h("li", {}, does, h("kbd", { dir: "ltr" }, key)))),
+    h("h3", {}, t("version")), versionLog(),
     h("p", { class: "credits" }, t("credits")));
   themeThumb?.forget();
   themeThumb = new Thumb(looks);

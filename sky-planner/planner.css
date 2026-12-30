@@ -797,6 +797,18 @@ input[type="range"]:active::-webkit-slider-thumb { scale: 1.18 1.1; }
 .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; font-size: var(--t-s); color: var(--ink-2); }
 .keys li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .keys kbd { margin: 0; color: var(--ink); padding: 0 6px; }
+.versions summary { border-radius: 20px; list-style: none; cursor: pointer; transition: background var(--quick); }
+.versions summary::-webkit-details-marker { display: none; }
+.versions summary:hover { background: var(--well); }
+.versions summary svg { flex: none; width: 15px; height: 15px; stroke-width: 8; color: var(--ink-2); transition: rotate var(--spring); }
+.versions[open] summary { border-radius: 20px 20px 0 0; }
+.versions[open] summary svg { rotate: 180deg; }
+.versions small { font-size: var(--t-s); color: var(--ink-2); }
+.versions ol { display: grid; gap: 16px; padding: 14px 16px 18px; }
+.versions ol > li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.versions b { font-weight: var(--strong); }
+.versions ul { width: 100%; display: grid; gap: 3px; padding-inline-start: 17px; list-style: disc; font-size: var(--t-s); line-height: 1.5; }
+.versions ul ::marker { color: var(--ink-3); }
 .credits { font-size: var(--t-xs); color: var(--ink-2); line-height: 1.6; }
 .album-row { display: flex; align-items: center; gap: 12px; min-height: 54px; padding-block: 4px; padding-inline: 16px 8px; }
 .album-row div { flex: 1; min-width: 0; line-height: 1.35; }

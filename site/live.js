@@ -2,6 +2,7 @@
 // calls, so the few the planner makes are answered here. Its data lives in memory: reload, and the made-up day starts fresh.
 import { guessCity } from "../sky-planner/lib/cities.js";
 import { sunTimes } from "../sky-planner/lib/sun.js";
+import { VERSIONS } from "../sky-planner/app/versions.js";
 import { sample, weather } from "./sample.js";
 
 const MINUTE = 60000;
@@ -36,7 +37,7 @@ function change(entries) {
 }
 const openTab = (url) => window.open(url, "_blank", "noopener");
 Object.defineProperty(globalThis, "chrome", { configurable: true, writable: true, value: {
-  runtime: { id: "sky-planner" },
+  runtime: { id: "sky-planner", getManifest: () => ({ version: VERSIONS[0].version }) },
   tabs: { create: async ({ url }) => openTab(url.startsWith("planner.html") ? new URL("../try/", document.baseURI) : url) },
   search: { query: async ({ text }) => openTab(`https://www.google.com/search?${new URLSearchParams({ q: text })}`) },
   storage: {

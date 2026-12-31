@@ -100,22 +100,28 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 export const newId = () => crypto.randomUUID().slice(0, 8);
 
-// ---- Backup (photos from the computer are left out, they'd make it huge) ----
-export function exportAll() {
-  const copy = Object.fromEntries(KEYS.map((key) => [key, state[key]]));
-  delete copy.weather;
-  copy.albums = state.albums.filter((album) => album.type === "google");
-  return JSON.stringify({ app: "sky-planner", version: 1, ...copy }, null, 2);
+// ---- Everything at once, for a backup (see backup.js) and to take one back ----
+// The photos themselves are not in it, only which albums they are in. The weather is asked anew.
+export function snapshot() {
+  const { weather, ...rest } = Object.fromEntries(KEYS.map((key) => [key, state[key]]));
+  return { app: "sky-planner", version: 2, ...rest };
 }
-export async function importAll(text) {
-  const data = JSON.parse(text);
-  if (data?.app !== "sky-planner") throw new Error("not a planner backup");
+// allAlbums: the albums of this computer are replaced too. Without it they stay, for a backup that has no photos.
+export async function restore(data, allAlbums) {
   const next = {};
   for (const key of KEYS) {
     const empty = DEFAULTS[key]();
     const sameShape = typeof data[key] === typeof empty && Array.isArray(data[key]) === Array.isArray(empty);
     if (key in data && key !== "weather" && sameShape) next[key] = data[key];
   }
-  if (next.albums) next.albums = [...state.albums.filter((album) => album.type === "local"), ...next.albums];
+  if (next.albums) {
+    const here = state.albums.filter((album) => album.type === "local");
+    if (!allAlbums) next.albums = [...here, ...next.albums.filter((album) => album.type !== "local")];
+    // Photos that are in no album any more are erased later, when this can no longer be taken back.
+    const kept = new Set(next.albums.flatMap((album) => album.items));
+    const gone = here.flatMap((album) => album.items).filter((id) => !kept.has(id));
+    const { photoTrash = [] } = await chrome.storage.local.get("photoTrash");
+    if (gone.length) next.photoTrash = [...photoTrash, ...gone];
+  }
   await chrome.storage.local.set(next);
 }

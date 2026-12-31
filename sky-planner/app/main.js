@@ -1,4 +1,4 @@
-import { load, state, on, set, newId, exportAll, importAll } from "../lib/store.js";
+import { load, state, on, set, newId, snapshot, restore } from "../lib/store.js";
 import { calendar, keyOf, addDays, daysBetween, weekday, instant, nextNowruz, toLatinDigits } from "../lib/calendar.js";
 import { occasions, comingHolidays } from "../lib/holidays.js";
 import { ghamariFor, azanTimes, nextAzan, methodFor, METHODS } from "../lib/azan.js";
@@ -6,6 +6,7 @@ import { readTask as read } from "../lib/read-task.js";
 import { sunTimes, sunHeight, moonPhase, moonName } from "../lib/sun.js";
 import { IRAN, WORLD } from "../lib/cities.js";
 import * as photos from "../lib/photos.js";
+import { saveBackup, readBackup, loadBackup } from "../lib/backup.js";
 import * as weather from "../lib/weather.js";
 import { PHASES, isPaused, lengthOf, timeLeft, partGone, begin, pause, reset, goTo, workOn, skip, finish as finishPhase, stretch, minutesOf } from "../lib/pomodoro.js";
 import { keep, start as startTimes, stop as stopTimes, signed, stopwatch, total } from "../lib/times.js";
@@ -1758,27 +1759,42 @@ function buildSettings() {
   const looks = h("div", { class: "segments", id: "set-theme", role: "group", "aria-label": t("theme") }, h("i", { class: "thumb", "aria-hidden": "true" }), ...[["dark", "themeDark"], ["light", "themeLight"], ["auto", "themeAuto"]].map(([value, word]) => h("button", { type: "button", "data-theme-choice": value, "aria-pressed": String(value === theme), onclick: () => setting({ theme: value }) }, t(word))));
   const slider = h("input", { type: "range", id: "set-glass", min: "0", max: "1", step: "0.05", value: String(glass), "aria-label": t("glassAmount"), oninput: (event) => backdrop.set({ amount: Number(event.target.value) }), onchange: (event) => setting({ glass: Number(event.target.value) }) });
   const say = (text, bad) => { $("backup-status").textContent = text; $("backup-status").classList.toggle("bad", Boolean(bad)); };
+  const copying = (n, all) => say(t("copying", { n, all })); // many photos take a while
+  // Neither button can be pressed while one of them works. Then the keyboard goes back to where it was.
+  const during = async (id, work) => {
+    const hold = (busy) => { for (const button of [$("export"), $("import")]) button.disabled = busy; };
+    hold(true);
+    try { return await work(); } finally { hold(false); if (document.activeElement === document.body) $(id).focus({ preventScroll: true }); }
+  };
   const ask = h("div", { class: "ask", id: "backup-ask", hidden: true });
   // A backup replaces everything, so it asks first, and can be taken back.
   const backupFile = h("input", { type: "file", id: "import-file", accept: ".json,application/json", hidden: true, onchange: async (event) => {
     const [file] = event.target.files;
     event.target.value = "";
     if (!file) return;
-    const text = await file.text();
-    let data;
-    try { data = JSON.parse(text); } catch { /* not a backup at all */ }
-    if (data?.app !== "sky-planner") return say(t("badBackup"), true);
+    let backup;
+    try { backup = await readBackup(file); } catch { ask.hidden = true; return say(t("badBackup"), true); }
     say("");
-    const before = exportAll();
+    const { tasks = [], todos = [], notes = [] } = backup.data;
+    const replace = async () => {
+      const before = snapshot();
+      ask.hidden = true;
+      try { await during("import", () => loadBackup(file, backup, copying)); } catch { return say(t("loadFailed"), true); }
+      say(t("backupLoaded"));
+      closeDialog($("settings"));
+      toast([t("backupTaken")], t("undo"), () => restore(before, true), photos.emptyTrash);
+    };
     ask.hidden = false;
-    ask.replaceChildren(h("p", {}, t("askBackup", { tasks: data.tasks?.length ?? 0, notes: data.notes?.length ?? 0 })), h("div", { class: "row" },
-      h("button", { type: "button", class: "button", id: "import-yes", onclick: async () => { ask.hidden = true; await importAll(text); say(t("backupLoaded")); closeDialog($("settings")); toast([t("backupTaken")], t("undo"), () => importAll(before)); } }, t("replace")),
+    ask.replaceChildren(h("p", {}, t(backup.photos === null ? "askOldBackup" : "askBackup", { tasks: tasks.length + todos.length, notes: notes.length, photos: backup.photos })), h("div", { class: "row" },
+      h("button", { type: "button", class: "button", id: "import-yes", onclick: replace }, t("replace")),
       h("button", { type: "button", class: "button soft", onclick: () => { ask.hidden = true; $("import").focus(); } }, t("cancel"))));
     $("import-yes").focus();
     ask.scrollIntoView({ block: "nearest" });
   } });
-  const save = () => {
-    const url = URL.createObjectURL(new Blob([exportAll()], { type: "application/json" }));
+  const save = async () => {
+    let file;
+    try { file = await during("export", () => saveBackup(copying)); } catch { return say(t("saveFailed"), true); }
+    const url = URL.createObjectURL(file);
     h("a", { href: url, download: `sky-planner-${today}.json` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
     say(t("backupSaved"));
@@ -2134,7 +2150,8 @@ try {
 } catch { /* storage is off: say nothing */ }
 checkWeather();
 photos.refreshGoogleAlbums();
-setTimeout(photos.emptyTrash, 20000);
+// What an earlier visit threw away. Another planner may have done that just now, so it gets time to take it back.
+chrome.storage.local.get("photoTrash").then(({ photoTrash = [] }) => setTimeout(photos.emptyTrash, 20000, photoTrash));
 
 let minuteWas = Math.floor(Date.now() / MINUTE);
 const keepWeather = () => { if (document.hidden) return; checkWeather(); paintWeather(); tick(); };

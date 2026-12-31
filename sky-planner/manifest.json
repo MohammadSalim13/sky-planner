@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Sky Planner",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "description": "Your planner in every new tab: calendars, tasks on a board, goals, a time record, Pomodoro, notes, habits, weather and shortcuts.",
   "minimum_chrome_version": "123",
   "permissions": [

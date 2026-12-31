@@ -3,7 +3,7 @@ import { state, set, newId } from "./store.js";
 
 const MAX_SIDE = 1080; // plenty for the photo widget on a sharp screen
 const REFRESH_AFTER = 12 * 3600 * 1000;
-const photoKey = (id) => `photo:${id}`;
+export const photoKey = (id) => `photo:${id}`;
 
 async function shrink(file) {
   const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
@@ -105,11 +105,14 @@ export async function dropAlbum(id) {
   }
   return album;
 }
-export async function emptyTrash() {
+// only: just these photos, if they are still in it. Something else may have been thrown away since, and still be taken back.
+export async function emptyTrash(only) {
   const { photoTrash = [], albums = [] } = await chrome.storage.local.get(["photoTrash", "albums"]);
   if (!photoTrash.length) return;
   const kept = new Set(albums.flatMap((album) => album.items));
-  await chrome.storage.local.remove([...photoTrash.filter((id) => !kept.has(id)).map(photoKey), "photoTrash"]);
+  const later = only ? photoTrash.filter((id) => !only.includes(id)) : [];
+  await chrome.storage.local.set({ photoTrash: later });
+  await chrome.storage.local.remove(photoTrash.filter((id) => !kept.has(id) && !later.includes(id)).map(photoKey));
 }
 
 export const shownPhotos = () =>

@@ -57,3 +57,38 @@ export function lightFor(h, m, lit, evening = false) {
     moonUp, twilight: 1 - step(-2.5, 5, h), sat: at([-12, -6, 0, 6, 20], [1.05, 1.18, 1.2, 1.12, 1.04], h), night,
   };
 }
+
+// The same light under closed clouds, in fog and in dirty air. look: what lib/skies.js says of the weather.
+// town: how brightly the lamps of a town light the clouds from below.
+export function underWeather(light, look, h, town = 0) {
+  const { deck, heavy, fog, smog } = look;
+  if (!(deck > 0 || fog > 0 || smog > 0)) return { ...light, town, deckC: [0, 0, 0], shut: 0 };
+  const { night, moonUp, twilight } = light;
+  const day = at(H, K, h) / 0.37;
+  const grey = at([0, 0.35, 0.65, 1], [[0.600, 0.638, 0.690], [0.400, 0.436, 0.485], [0.238, 0.268, 0.310], [0.098, 0.115, 0.140]], heavy);
+  const dusk = [0.70, 0.88, 1.26].map((v) => mix(1, v, twilight));
+  const ember = step(-5, 0.5, h) * (1 - step(2, 9, h)) * (1 - heavy) * 0.16; // a low sun still warms thin clouds a little
+  const deckC = grey.map((v, i) => v * day * dusk[i] * mix(1, light.sunTint[i] * 1.25, ember)
+    + night * ([0.0078, 0.0112, 0.0185][i] * (1 - 0.4 * heavy) + [0.066, 0.049, 0.040][i] * town) + moonUp * [0.020, 0.025, 0.034][i] * (1 - 0.7 * heavy));
+  const lum = (v) => 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  const all = lum(light.amb.map((v, i) => v + light.sun[i]));
+  const share = at([0, 0.35, 0.65, 1], [0.90, 0.74, 0.60, 0.44], heavy);
+  // Never darker than what the clouds themselves give, so the ground keeps its colours at dusk.
+  const soft = [0.965, 1.0, 1.05].map((v, i) => Math.max(mix(all * share * v, light.amb[i] * mix(0.95, 0.72, heavy), Math.max(night, twilight * 0.6)), deckC[i] * mix(1, 0.75, heavy)) + night * [0.020, 0.013, 0.008][i] * town);
+  const veil = [1.02, 0.985, 0.90];
+  const dim = (v, i) => mix(v, soft[i], deck) * (1 - 0.06 * fog) * mix(1, veil[i] * 0.92, smog);
+  const clear = (1 - deck) * (1 - 0.92 * fog);
+  return {
+    ...light, town, deckC, shut: Math.max(deck, 0.9 * fog),
+    amb: light.amb.map(dim), mount: light.mount.map((v, i) => mix(v, soft[i], deck) * mix(1, veil[i] * 0.92, smog)),
+    sun: light.sun.map((v, i) => v * (1 - 0.97 * deck) * (1 - 0.88 * fog) * mix(1, [0.60, 0.50, 0.36][i], smog)),
+    sunTint: light.sunTint.map((v, i) => v * mix(1, [1, 0.80, 0.55][i], smog * 0.8)),
+    flat: mix(light.flat, 1, Math.max(deck * 0.92, fog * 0.7, smog * 0.3)),
+    disc: light.disc * (1 - step(0.3, 0.9, deck)) * (1 - step(0.25, 0.8, fog)) * (1 - 0.55 * smog),
+    cloudLit: light.cloudLit.map((v) => v * (1 - 0.8 * deck) * (1 - 0.35 * smog)), cloudAmb: light.cloudAmb.map((v, i) => mix(v, deckC[i] * 1.04, deck)),
+    glitter: light.glitter * clear * (1 - 0.6 * smog), moonGlitter: light.moonGlitter * clear * (1 - 0.7 * smog),
+    stars: light.stars * clear * (1 - 0.9 * smog), dark: light.dark * clear * (1 - smog), moonOn: light.moonOn * (1 - step(0.2, 0.85, deck)) * (1 - 0.9 * fog) * (1 - 0.45 * smog), moonUp: moonUp * (1 - 0.85 * deck),
+    haze: [mix(light.haze[0], 0.62, Math.max(deck * 0.5, fog)), light.haze[1], light.haze[2] * (1 - 0.5 * deck)],
+    sat: light.sat * (1 - 0.13 * deck - 0.10 * heavy * deck - 0.10 * fog) * (1 - 0.16 * smog),
+  };
+}

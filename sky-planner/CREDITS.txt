@@ -19,6 +19,10 @@ Old world
   The rock under the fortress and on the hill comes from "Canazei Granite Ridges" by Benjamin Voros, public domain (CC0 1.0).
   The fortress, its bridge and the grass are models made for this planner.
 
+Snow
+  The pictures of the ground under snow (snow.avif and hillsnow.avif) were made for this planner from the photos above and stay
+  under the same licences.
+
 Moon map
   Made by Ruslan Kabatsayev for Stellarium from NASA Lunar Reconnaissance Orbiter data.
   Creative Commons Attribution-ShareAlike 4.0 (creativecommons.org/licenses/by-sa/4.0). Changed here: made smaller.
@@ -36,6 +40,10 @@ Icons
 Typefaces
   Inter by Rasmus Andersson and contributors, SIL Open Font License 1.1, see fonts/Inter-LICENSE.txt.
   Vazirmatn by Saber Rastikerdar and contributors, SIL Open Font License 1.1, see fonts/Vazirmatn-LICENSE.txt.
+
+Calendars
+  The months of the Ghamari calendar follow the official calendar of Iran, set by the calendar centre of the Institute of
+  Geophysics, University of Tehran. Outside Iran they are those of Umm al-Qura, as known to Chrome.
 
 Weather
   Forecast by Open-Meteo (open-meteo.com), CC BY 4.0. Air quality from CAMS, the Copernicus Atmosphere Monitoring Service.

@@ -18,6 +18,14 @@ const EN = {
   // calendar
   shamsi: "Shamsi", gregorian: "Gregorian", calendarKind: "Calendar type", backMonth: "Previous month, {name}", nextMonth: "Next month, {name}",
   goToday: "Go to today", taskCount: { one: "1 task", many: "{n} tasks" }, holiday: "Official holiday", chooseDay: "Choose a day",
+  addOnDay: "New task for this day", goalDay: "Goal’s last day", occasion: "Occasion", inDays: { one: "Tomorrow", many: "In {n} days" }, daysPast: { one: "Yesterday", many: "{n} days ago" },
+
+  // the Ghamari calendar and the azan times, seen only once they are switched on
+  ghamari: "Ghamari", useGhamari: "Ghamari calendar and azan times", ghamariHint: "The lunar date, religious days and the azan times of your city",
+  azanTimes: "Azan times", azanToday: "Azan times today, {city}", azanMethod: "Azan times by", azanAuto: "Automatic: {name}", lunarDate: "Today in the Ghamari calendar", lunarSame: "as calculated", azanAlert: "Notify me at azan",
+  methods: { tehran: "University of Tehran", qom: "Qom, Jafari", mwl: "Muslim World League", makkah: "Umm al-Qura, Mecca", egypt: "Egypt", karachi: "Karachi", isna: "North America (ISNA)" },
+  azan: { fajr: "Fajr", sunrise: "Sunrise", dhuhr: "Dhuhr", asr: "Asr", sunset: "Sunset", maghrib: "Maghrib", isha: "Isha", midnight: "Midnight" },
+  azanOf: { fajr: "Fajr azan", dhuhr: "Dhuhr azan", asr: "Asr azan", maghrib: "Maghrib azan", isha: "Isha azan" }, azanIn: "{name} in {gap}", azanAt: "{city}, {time}",
 
   // tasks
   newTask: "New task", taskExample: "Call Sara tomorrow 17:00", addTask: "Add task", done: "{n} of {all} done", allDone: "All done",
@@ -89,6 +97,8 @@ const EN = {
   keysTitle: "Keys", keyList: [["/", "Search"], ["T", "New task"], ["N", "New note"], ["H", "Hide everything"], ["B", "Next background"], ["P", "Planner"], ["⇧ ← →", "Move a task on the board"], ["1 – 6", "Sections"], ["Esc", "Back"]],
   hourNow: "Now", hourDawn: "Dawn", hourSunrise: "Sunrise", hourNoon: "Noon", hourSunset: "Sunset", hourNight: "Night", hoursName: "Light of another hour",
   passed: "{who} passed at {time}", burned: "{who} at {time}", guests: { owl: "An owl", eagle: "An eagle", cranes: "Cranes", meteor: "A shooting star", satellite: "A satellite", fox: "A fox", stag: "A stag", horses: "Wild horses", wolf: "A wolf", plane: "A plane", ferry: "A ferry", gulls: "Seagulls", fireworks: "Fireworks", crows: "Crows", riders: "Riders with torches", beacons: "Signal fires on the mountains" },
+  outdoors: "Show the real weather", outdoorsHint: "Sun, clouds, fog, rain, snow, wind and storms", smog: "Show air pollution over the city", smogHint: "Only in the City background",
+  skyNow: "Weather outside", skyUsual: "As usual", skies: { sunny: "Sunny", clouds: "Cloudy", fog: "Fog", rain: "Rain", snow: "Snow", wind: "Windy", storm: "Storm", smog: "Polluted air" }, chooseSky: "Weather in the picture",
   background: "Background", placeLake: "Lake", placeCity: "City", placeValley: "Old world", newPlaces: "New backgrounds: a city and an old world", choose: "Choose", noPlaceOpened: "That background could not be opened", tryAgain: "Try again",
   timeWeather: "Time and weather", overview: "At a glance", ahead: "What is ahead",
 };
@@ -107,6 +117,13 @@ const FA = {
 
   shamsi: "شمسی", gregorian: "میلادی", calendarKind: "نوع تقویم", backMonth: "ماه قبل، {name}", nextMonth: "ماه بعد، {name}",
   goToday: "برو به امروز", taskCount: { one: "۱ تسک", many: "{n} تسک" }, holiday: "تعطیل رسمی", chooseDay: "انتخاب روز",
+  addOnDay: "تسک جدید برای این روز", goalDay: "مهلت هدف", occasion: "مناسبت", inDays: { one: "فردا", many: "{n} روز دیگر" }, daysPast: { one: "دیروز", many: "{n} روز پیش" },
+
+  ghamari: "قمری", useGhamari: "تقویم قمری و اوقات شرعی", ghamariHint: "تاریخ قمری، مناسبت‌های مذهبی و وقت اذان شهر تو",
+  azanTimes: "اوقات شرعی", azanToday: "اوقات شرعی امروز، {city}", azanMethod: "محاسبهٔ اوقات", azanAuto: "خودکار: {name}", lunarDate: "امروز در تقویم قمری", lunarSame: "طبق محاسبه", azanAlert: "اعلان هنگام اذان",
+  methods: { tehran: "دانشگاه تهران", qom: "قم، لواء", mwl: "اتحادیهٔ جهانی مسلمانان", makkah: "ام‌القری، مکه", egypt: "مصر", karachi: "کراچی", isna: "آمریکای شمالی (ISNA)" },
+  azan: { fajr: "صبح", sunrise: "طلوع", dhuhr: "ظهر", asr: "عصر", sunset: "غروب", maghrib: "مغرب", isha: "عشا", midnight: "نیمه‌شب" },
+  azanOf: { fajr: "اذان صبح", dhuhr: "اذان ظهر", asr: "اذان عصر", maghrib: "اذان مغرب", isha: "اذان عشا" }, azanIn: "{name}، {gap} دیگر", azanAt: "{city}، {time}",
 
   newTask: "تسک جدید", taskExample: "تماس با سارا فردا ۱۷:۰۰", addTask: "افزودن تسک", done: "{n} از {all} انجام شد", allDone: "همه انجام شد",
   progress: "تسک‌های انجام‌شده", late: { one: "۱ تسک عقب‌افتاده", many: "{n} تسک عقب‌افتاده" }, moveToday: "انتقال به امروز",
@@ -167,6 +184,8 @@ const FA = {
   keysTitle: "کلیدها", keyList: [["/", "جستجو"], ["T", "تسک جدید"], ["N", "یادداشت جدید"], ["H", "پنهان کردن همه"], ["B", "پس‌زمینهٔ بعدی"], ["P", "برنامه‌ریزی"], ["⇧ ← →", "جابه‌جایی تسک در بورد"], ["1 – 6", "بخش‌ها"], ["Esc", "برگشت"]],
   hourNow: "اکنون", hourDawn: "سپیده‌دم", hourSunrise: "طلوع", hourNoon: "ظهر", hourSunset: "غروب", hourNight: "شب", hoursName: "نور یک ساعت دیگر",
   passed: "{who} رد شد، ساعت {time}", burned: "{who}، ساعت {time}", guests: { owl: "یک جغد", eagle: "یک عقاب", cranes: "چند درنا", meteor: "یک شهاب", satellite: "یک ماهواره", fox: "یک روباه", stag: "یک گوزن", horses: "چند اسب وحشی", wolf: "یک گرگ", plane: "یک هواپیما", ferry: "یک کشتی مسافری", gulls: "چند مرغ دریایی", fireworks: "آتش‌بازی", crows: "چند کلاغ", riders: "چند سوار با مشعل", beacons: "آتش‌های خبررسان روی کوه‌ها" },
+  outdoors: "نمایش هوای واقعی", outdoorsHint: "آفتاب، ابر، مه، باران، برف، باد و توفان", smog: "نمایش آلودگی هوا روی شهر", smogHint: "فقط در پس‌زمینهٔ شهر",
+  skyNow: "هوای بیرون", skyUsual: "مثل همیشه", skies: { sunny: "آفتابی", clouds: "ابری", fog: "مه", rain: "باران", snow: "برف", wind: "باد", storm: "توفان", smog: "هوای آلوده" }, chooseSky: "هوای تصویر",
   background: "پس‌زمینه", placeLake: "دریاچه", placeCity: "شهر", placeValley: "سرزمین کهن", newPlaces: "پس‌زمینه‌های تازه: شهر و سرزمین کهن", choose: "انتخاب", noPlaceOpened: "این پس‌زمینه باز نشد", tryAgain: "دوباره امتحان کن",
   timeWeather: "ساعت و آب‌وهوا", overview: "در یک نگاه", ahead: "پیش رو",
 };

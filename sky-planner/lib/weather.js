@@ -15,17 +15,23 @@ async function getJson(host, path, params) {
   return response.json();
 }
 
+// What the picture needs besides the numbers on show: gusts, cloud over the sky (%), how far one sees (m), snow on the ground (m).
+const SIGHTS = ["wind_gusts_10m", "cloud_cover", "visibility", "snow_depth"];
+const sight = (reading) => ({ gust: reading.wind_gusts_10m ?? null, cover: reading.cloud_cover ?? null, seen: reading.visibility ?? null, lying: reading.snow_depth ?? null });
+
 async function read(place) {
   const [latitude, longitude] = place.split(",");
   const where = { latitude, longitude, timezone: "auto", timeformat: "unixtime" };
+  const ask = (more) => getJson("api.open-meteo.com", "forecast", {
+    ...where,
+    forecast_days: 6,
+    current: ["temperature_2m", "apparent_temperature", "relative_humidity_2m", "is_day", "weather_code", "wind_speed_10m", ...more].join(),
+    hourly: ["temperature_2m", "precipitation_probability", "precipitation", "weather_code", "is_day", "wind_speed_10m", ...more].join(),
+    daily: "weather_code,temperature_2m_max,temperature_2m_min",
+  });
   const [forecast, air] = await Promise.allSettled([
-    getJson("api.open-meteo.com", "forecast", {
-      ...where,
-      forecast_days: 6,
-      current: "temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m",
-      hourly: "temperature_2m,precipitation_probability,precipitation,weather_code,is_day",
-      daily: "weather_code,temperature_2m_max,temperature_2m_min",
-    }),
+    // Should the service ever stop giving one of these, the forecast itself still comes.
+    ask(SIGHTS).catch((error) => { if (error.message === "status 400") return ask([]); throw error; }),
     getJson("air-quality-api.open-meteo.com", "air-quality", { ...where, forecast_days: 1, current: "us_aqi" }),
   ]);
   if (forecast.status === "rejected") throw forecast.reason;
@@ -35,11 +41,12 @@ async function read(place) {
     at: Date.now(),
     now: {
       temp: current.temperature_2m, feels: current.apparent_temperature, humidity: current.relative_humidity_2m,
-      wind: current.wind_speed_10m, code: current.weather_code, day: Boolean(current.is_day),
+      wind: current.wind_speed_10m, code: current.weather_code, day: Boolean(current.is_day), ...sight(current),
     },
     hours: hourly.time.map((time, i) => ({
       at: time * 1000, temp: hourly.temperature_2m[i], code: hourly.weather_code[i], day: Boolean(hourly.is_day[i]),
-      chance: hourly.precipitation_probability[i] ?? 0, amount: hourly.precipitation[i] ?? 0,
+      chance: hourly.precipitation_probability[i] ?? 0, amount: hourly.precipitation[i] ?? 0, wind: hourly.wind_speed_10m?.[i] ?? 0,
+      ...sight(Object.fromEntries(SIGHTS.map((name) => [name, hourly[name]?.[i]]))),
     })),
     days: daily.time.map((time, i) => ({
       // Noon of that day in the city, so the date can't slip across midnight.

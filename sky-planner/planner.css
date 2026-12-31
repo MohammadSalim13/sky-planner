@@ -114,6 +114,10 @@ bdi { unicode-bidi: isolate; }
 .w-line { stroke: var(--cloud); }
 .w-rain { stroke: #5fb0f5; }
 .w-snow { fill: #9fd2ff; }
+.w-dirt { fill: #c9ab86; stroke: none; }
+.w-dirty { stroke: #c9ab86; }
+[data-theme="light"] .w-dirt { fill: #a58356; }
+[data-theme="light"] .w-dirty { stroke: #a58356; }
 
 /* ---- without graphics acceleration at all: the photo as it was taken, dimmed after dark ---- */
 .flat #scene { display: none; }
@@ -225,6 +229,17 @@ kbd { font: inherit; font-size: var(--t-xs); color: var(--ink-2); min-width: 22p
 .round { width: var(--bar); height: var(--bar); border-radius: 26px; display: grid; place-items: center; flex: none; color: var(--ink); }
 .round svg { width: 22px; height: 22px; }
 
+/* ---- the azan times of today, under the clock ---- */
+.azan { position: absolute !important; inset-inline-start: 0; top: calc(var(--bar) + 14px); height: 50px; border-radius: 25px; padding: 0 5px; pointer-events: auto; }
+.azan > p { display: none; }
+.azan-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: center; height: 100%; }
+.azan-row li { display: grid; justify-items: center; align-content: center; min-width: 58px; height: 40px; padding: 0 9px; border-radius: 20px; line-height: 1.3; white-space: nowrap; }
+.azan-row span { font-size: 11.5px; color: var(--ink-2); }
+.azan-row b { font-size: var(--t-m); font-weight: 500; font-variant-numeric: var(--nums); }
+.azan-row .gone :is(b, span) { color: var(--ink-4); font-weight: var(--text); }
+.azan-row .next { background: var(--accent); }
+.azan-row .next :is(b, span) { color: var(--on-accent); font-weight: 560; }
+
 /* ---- the day, drawn in the sky ---- */
 .sky { position: fixed; inset: 0; z-index: 1; pointer-events: none; will-change: transform; transition: opacity 260ms ease, display 260ms allow-discrete; }
 .sky[hidden] { opacity: 0; }
@@ -285,6 +300,7 @@ kbd { font: inherit; font-size: var(--t-xs); color: var(--ink-2); min-width: 22p
 .month-name { flex: 1; text-align: center; min-width: 0; line-height: 1.3; }
 .month-name h2 { font-size: var(--t-l); font-weight: 500; }
 .month-name p { font-size: var(--t-xs); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.month-name bdi { display: block; overflow: hidden; text-overflow: ellipsis; }
 .month-head:dir(rtl) .icon-button svg { scale: -1 1; }
 .week, .days { display: grid; grid-template-columns: repeat(7, 1fr); justify-items: center; }
 .week { margin-top: 6px; font-size: var(--t-xs); font-weight: 500; color: var(--ink-2); line-height: 24px; }
@@ -301,11 +317,58 @@ kbd { font: inherit; font-size: var(--t-xs); color: var(--ink-2); min-width: 22p
 .days .busy::after { content: ""; position: absolute; bottom: 2.5px; width: 4px; height: 4px; border-radius: 2px; background: var(--accent-ink); }
 .days .current.busy::after { background: var(--on-accent); }
 .days .cleared::after { background: var(--ink-3); }
+.days .noted::before { content: ""; position: absolute; bottom: 2.5px; width: 4px; height: 4px; border-radius: 2px; background: var(--sun); }
+.days .noted.busy::before { translate: 3.5px; }
+.days .noted.busy::after { translate: -3.5px; }
+.days .current.noted::before { background: #8a4600; }
 .days .drop { scale: 1.16; background: var(--accent); color: var(--on-accent); }
 .month-foot { display: flex; align-items: center; gap: 10px; margin-top: 10px; min-height: 34px; }
 .month-foot p { flex: 1; min-width: 0; font-size: var(--t-xs); line-height: 1.4; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .month-foot strong { color: var(--ink); font-weight: 500; }
 .month-foot strong.off { color: var(--alert); }
+.three .month-foot { flex-direction: column; align-items: stretch; gap: 7px; }
+.three .month-foot p { flex: none; height: 17px; -webkit-line-clamp: 1; text-align: center; }
+
+/* ---- one day, in a small sheet above the calendar ---- */
+.day-sheet { position: fixed; inset: auto; margin: 0; padding: 16px 12px 12px; border-radius: 28px; display: none; flex-direction: column; gap: 10px; overflow: hidden; }
+.day-sheet:popover-open { display: flex; }
+.day-sheet.low { inset: auto 10px 10px; width: auto; max-width: 560px; max-height: min(440px, 100dvh - 90px); margin-inline: auto; }
+.day-sheet > header { flex: none; display: flex; align-items: center; gap: 14px; padding: 0 6px; }
+.day-number { min-width: 50px; font-size: 48px; font-weight: 260; line-height: 1; letter-spacing: -0.04em; text-align: center; font-variant-numeric: var(--nums); }
+.day-number:lang(fa) { font-weight: 300; letter-spacing: 0; }
+.day-names { flex: 1; min-width: 0; line-height: 1.38; }
+.day-names :is(h2, p) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day-names h2 { font-size: var(--t-l); font-weight: var(--strong); letter-spacing: -0.01em; }
+.day-names h2 small { margin-inline-start: 8px; font-size: var(--t-xs); font-weight: 500; letter-spacing: 0; color: var(--accent-ink); }
+.day-names p { font-size: var(--t-s); }
+.day-sky { flex: none; display: grid; justify-items: center; line-height: 1.2; font-size: var(--t-xs); color: var(--ink-2); }
+.day-sky svg { width: 34px; height: 34px; }
+.day-sky b { margin-inline-end: 6px; font-weight: 500; color: var(--ink); }
+.day-sheet .scroll { flex: 0 1 auto; margin: -6px 0 -10px; padding: 6px 0 12px; mask-image: linear-gradient(#0000, #000 6px, #000 calc(100% - 13px), #0000); }
+.day-events { display: grid; gap: 4px; margin-bottom: 4px; }
+.day-events li > * { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px 12px; border-radius: 16px; background: var(--raise); text-align: start; line-height: 1.35; }
+.day-events button { transition: background var(--quick), scale var(--spring); }
+.day-events button:hover { background: var(--well-2); }
+.day-events button:active { scale: 1.02; }
+.day-events span { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.day-events small { flex: none; font-size: var(--t-xs); color: var(--ink-2); }
+.day-events .dot { flex: none; width: 8px; height: 8px; margin: 0 4px; border-radius: 4px; background: var(--sun); }
+.day-events .off > * { background: var(--alert-wash); }
+.day-events .off .dot { background: var(--alert); }
+.day-events .off span { color: var(--alert); }
+.day-events svg { width: 16px; height: 16px; color: var(--ink-2); }
+.day-events .tint { width: 10px; height: 10px; margin: 0 3px; }
+.day-sheet .tasks .nothing { padding: 12px 12px 14px; }
+.day-sheet .add-bar { height: 44px; }
+.day-sheet .add-bar input { height: 44px; }
+.day-sheet .add-bar .go { width: 34px; height: 34px; }
+.azan-room { flex: none; margin: 0 3px; padding-top: 8px; border-top: 1px solid var(--line); }
+.azan-room .azan-row { grid-auto-columns: auto; justify-content: space-between; }
+.azan-room .azan-row li { min-width: 0; padding: 0; }
+.azan-room .azan-row span { font-size: 11px; }
+.azan-room .azan-row b { font-size: var(--t-s); }
+.azan-room .azan-row .next { background: none; }
+.azan-room .azan-row .next :is(b, span) { color: var(--accent-ink); }
 
 /* ---- photos ---- */
 .photos { padding: 7px; }
@@ -382,6 +445,7 @@ kbd { font: inherit; font-size: var(--t-xs); color: var(--ink-2); min-width: 22p
 .pad.shown { display: flex; }
 .day-head { display: flex; align-items: baseline; gap: 6px; padding: 14px 6px 9px; }
 .day-head h2 { min-width: 0; font-size: var(--t-xl); font-weight: 500; line-height: 1.3; letter-spacing: -0.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.day-head:has(#go-today:not([hidden])) h2 { font-size: var(--t-l); }
 .day-head p { margin-inline-start: auto; font-size: var(--t-s); color: var(--ink-2); white-space: nowrap; }
 .parts { flex: none; display: flex; gap: 4px; height: 9px; margin: 0 6px 6px; }
 .parts i { flex: 1; border-radius: 5px; background: var(--well-2); transition: background 300ms ease; position: relative; overflow: hidden; }
@@ -690,6 +754,10 @@ li:hover > .line .dots, :is(.line, .countdown) .dots:is(:focus-visible, [aria-ex
 .enjoy .segments button { height: 42px; padding: 0 17px; border-radius: 21px; }
 .enjoy .thumb { border-radius: 24px; background: var(--accent); box-shadow: 0 0 18px -3px var(--glow); }
 .enjoy .segments [aria-pressed="true"] { color: var(--on-accent); }
+.enjoy-sky { width: 42px; height: 42px; border-radius: 21px; display: grid; place-items: center; background: var(--well); transition: background var(--quick), scale var(--spring); }
+.enjoy-sky:hover { background: var(--well-2); }
+.enjoy-sky:active { scale: 1.08; }
+.enjoy-sky svg { width: 28px; height: 28px; }
 .enjoy-play { height: 42px; padding-inline: 13px 17px; border-radius: 21px; display: flex; align-items: center; gap: 8px; font-weight: 500; color: var(--ink-2); white-space: nowrap; transition: background var(--quick), color var(--quick), scale var(--spring); }
 .enjoy-play:hover { background: var(--well-2); color: var(--ink); }
 .enjoy-play:active { scale: 1.03; }
@@ -711,6 +779,7 @@ li:hover > .line .dots, :is(.line, .countdown) .dots:is(:focus-visible, [aria-ex
 [role="menu"] button small { font-size: var(--t-s); color: var(--ink-2); font-variant-numeric: var(--nums); }
 [role="menu"] button:is(:hover, :focus-visible) { background: var(--well-2); outline: 0; }
 [role="menu"] svg { width: 19px; height: 19px; color: var(--ink-2); }
+[role="menu"] svg:has([href^="#w-"]) { width: 26px; height: 26px; margin: -3px; }
 [dir="rtl"] .turns svg { scale: -1 1; }
 [role="menu"] .danger, [role="menu"] .danger svg { color: var(--alert); }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 12px; }
@@ -762,7 +831,12 @@ dialog::backdrop { background: rgb(4 10 22 / 0.30); }
 .group > * + * { border-top: 1px solid var(--line); }
 .setting { display: flex; align-items: center; gap: 14px; min-height: 54px; padding: 6px 16px; }
 .setting > span:first-child { flex: 1; min-width: 0; }
-.setting select { width: auto; max-width: 250px; height: 40px; border-radius: 14px; }
+.setting small { display: block; font-size: var(--t-xs); line-height: 1.4; color: var(--ink-2); }
+.unfold { display: grid; grid-template-rows: 0fr; border-top: 0 !important; transition: grid-template-rows var(--spring); }
+.unfold.open { grid-template-rows: 1fr; }
+.unfold > div { min-height: 0; overflow: hidden; }
+.unfold .setting { border-top: 1px solid var(--line); }
+.setting select { width: auto; max-width: 276px; height: 40px; border-radius: 14px; }
 .setting .segments button { flex: auto; height: 32px; padding: 0 14px; font-size: var(--t-s); }
 /* ---- the small pictures of the places ---- */
 .place { position: relative; display: block; color: var(--ink-2); border-radius: 18px; }
@@ -868,6 +942,11 @@ input[type="range"]:active::-webkit-slider-thumb { scale: 1.18 1.1; }
   .panel { grid-area: 2 / 1 / 5; min-height: 0; }
   .month { grid-area: 2 / 1 / 5; width: auto; align-self: start; }
   .days { row-gap: 3px; }
+  .azan { position: relative !important; inset: auto; top: auto; height: auto; margin-top: 12px; padding: 9px 0 0; border-top: 1px solid var(--line); border-radius: 0; }
+  .azan > p { display: block; padding: 0 4px 5px; font-size: var(--t-xs); }
+  .azan .azan-row { height: 42px; grid-auto-columns: auto; justify-content: space-between; }
+  .azan .azan-row li { min-width: 0; padding: 0 2px; }
+  .azan .azan-row .next { padding: 0 10px; }
   .view-head .back { display: none; }
   .view-head { padding-inline: 6px; }
   .off-stage { display: none !important; }
@@ -887,12 +966,13 @@ input[type="range"]:active::-webkit-slider-thumb { scale: 1.18 1.1; }
   .enjoy { max-width: calc(100vw - 16px); }
   .enjoy-play span, .enjoy .segments button:not([aria-pressed="true"]) { font-size: var(--t-s); }
 }
-@media (max-width: 760px) {
+@media (max-width: 1060px) {
+  .enjoy { height: auto; flex-wrap: wrap; justify-content: center; border-radius: 29px; width: min(100vw - 20px, 580px); }
   .enjoy .places { width: 100%; padding: 0; }
   .enjoy .place { flex: 1; width: auto; }
-  .enjoy { height: auto; flex-wrap: wrap; justify-content: center; border-radius: 28px; width: calc(100vw - 20px); }
   .enjoy .segments { width: 100%; }
   .enjoy .segments button { padding: 0 4px; height: 38px; font-size: var(--t-s); }
+  .enjoy-sky, .enjoy-play, .enjoy .button { order: 1; }
   .enjoy-play, .enjoy .button { flex: 1; justify-content: center; }
 }
 /* tiles, for the shortcuts page of small windows */

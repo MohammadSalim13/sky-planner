@@ -54,6 +54,27 @@ function solarDay(n, lat, lng) {
   return { sunrise: solve(-1), sunset: solve(1), polar };
 }
 
+// When the sun stands at a height (degrees, or a function of its declination) before (-1) or after (1) noon of UTC day `n`.
+// Not a number if it never does on that day.
+export function whenSun(n, lat, lng, height, side) {
+  const phi = RAD * lat;
+  let ms = (n + 0.5 - lng / 360) * DAY + (side * DAY) / 4;
+  for (let i = 0; i < 7; i++) {
+    const { ra, dec, sidereal } = sunPosition(ms);
+    const h = RAD * (typeof height === "function" ? height(dec) : height);
+    const cos = (Math.sin(h) - Math.sin(phi) * Math.sin(dec)) / (Math.cos(phi) * Math.cos(dec));
+    if (Math.abs(cos) > 1) return NaN;
+    ms += (wrap(side * Math.acos(cos) - (sidereal + RAD * lng - ra)) / (2 * Math.PI)) * 0.99727 * DAY;
+  }
+  return ms;
+}
+// When the sun crosses the meridian of a place on UTC day `n`.
+export function solarNoon(n, lng) {
+  let ms = (n + 0.5 - lng / 360) * DAY;
+  for (let i = 0; i < 4; i++) { const { ra, sidereal } = sunPosition(ms); ms -= (wrap(sidereal + RAD * lng - ra) / (2 * Math.PI)) * 0.99727 * DAY; }
+  return ms;
+}
+
 export function sunTimes(now, lat, lng) {
   // The solar day whose noon is nearest: after midnight that is already the coming day.
   const n = Math.round(now / DAY - 0.5 + lng / 360);

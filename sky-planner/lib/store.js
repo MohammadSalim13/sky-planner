@@ -21,6 +21,12 @@ const DEFAULTS = {
     theme: "dark",
     glass: 0.5,
     dayLine: true,
+    outdoors: true, // the background shows the weather outside
+    smog: true, // and the city its dirty air
+    ghamari: false, // the lunar calendar and the azan times: nothing of them is seen until they are asked for
+    azan: "auto",
+    lunarShift: 0,
+    azanAlert: false,
   }),
   tasks: () => [],
   goals: () => [],

@@ -1,6 +1,7 @@
 import { load, state, on, set, newId, exportAll, importAll } from "../lib/store.js";
 import { calendar, keyOf, addDays, daysBetween, weekday, instant, nextNowruz, toLatinDigits } from "../lib/calendar.js";
-import { occasion, comingHolidays } from "../lib/holidays.js";
+import { occasions, comingHolidays } from "../lib/holidays.js";
+import { ghamariFor, azanTimes, nextAzan, methodFor, METHODS } from "../lib/azan.js";
 import { readTask as read } from "../lib/read-task.js";
 import { sunTimes, sunHeight, moonPhase, moonName } from "../lib/sun.js";
 import { IRAN, WORLD } from "../lib/cities.js";
@@ -23,6 +24,7 @@ import { openTimeWheel } from "./wheel.js";
 import { chime } from "./chime.js";
 import { openCard, paintCard } from "./task-card.js";
 import { Board } from "./board.js";
+import { DaySheet } from "./day-sheet.js";
 import { floating, openMenu, openDayPicker, monthCells, openDialog, closeDialog, dialogFrame, toast, hideToast, SPRING } from "./overlays.js";
 
 const root = document.documentElement;
@@ -37,8 +39,9 @@ await load();
 if (isNewTab && !state.settings.newtab) await chrome.tabs.update({ url: "chrome://new-tab-page" });
 
 // ================= Language, calendars, small helpers =================
-let cal;
-let otherCal;
+let cal; // the calendar on show
+let others = []; // the same days in the other calendars
+let lunar = null; // the Ghamari calendar and the azan times, once they are switched on
 let today = keyOf(new Date());
 let selected = today;
 let monthShown; // the month on show, in the active calendar
@@ -67,6 +70,7 @@ function clockText(ms) {
   if (state.settings.clock24) return { time: num(`${String(date.getHours()).padStart(2, "0")}:${minutes}`), half: "" };
   return { time: num(`${date.getHours() % 12 || 12}:${minutes}`), half: t(date.getHours() < 12 ? "am" : "pm") };
 }
+const nearest = (ms) => Math.round(ms / MINUTE) * MINUTE; // sunrise at 7:13:40 is written as 7:14
 const timeText = (ms) => { const { time, half } = clockText(ms); return half ? `${time} ${half}` : time; };
 function gap(ms) {
   const minutes = Math.max(0, Math.round(ms / MINUTE));
@@ -163,6 +167,7 @@ const hourThumb = new Thumb($("hours"), { lens });
 
 const arc = new DayArc(backdrop, {
   clock: (ms) => timeText(ms),
+  nearest,
   gap,
   words: t,
   open: openTask,
@@ -224,11 +229,11 @@ function paintNow(still = false) {
   const now = backdrop.now();
   const day = keyOf(new Date(now));
   paintClock(now, still);
-  const stamp = `${day} ${cal.kind} ${cal.lang} ${root.lang}`;
+  const stamp = `${day} ${cal.kind} ${cal.lang} ${root.lang} ${others.map((other) => other.short(day))}`;
   if ($("date").dataset.stamp !== stamp) {
     $("date").dataset.stamp = stamp;
     $("date").replaceChildren(h("bdi", { lang: cal.lang }, cal.named(day)));
-    $("other-date").replaceChildren(h("bdi", { lang: otherCal.lang }, otherCal.short(day)));
+    $("other-date").replaceChildren(...sideBySide(others.map((other) => h("bdi", { lang: other.lang }, other.short(day)))));
   }
   paintArc(now);
 }
@@ -304,8 +309,8 @@ function paintWeather() {
     })),
     h("h3", { class: "sub" }, t("sunMoon")),
     h("div", { class: "facts" },
-      h("div", {}, icon("sunrise"), h("span", {}, t("hourSunrise")), h("b", { class: "number" }, timeText(sun.sunrise))),
-      h("div", {}, icon("sun"), h("span", {}, t("hourSunset")), h("b", { class: "number" }, timeText(sun.sunset))),
+      h("div", {}, icon("sunrise"), h("span", {}, t("hourSunrise")), h("b", { class: "number" }, timeText(nearest(sun.sunrise)))),
+      h("div", {}, icon("sun"), h("span", {}, t("hourSunset")), h("b", { class: "number" }, timeText(nearest(sun.sunset)))),
       h("div", { class: "full" }, moonGlyph(moonPhase(now)), h("span", {}, t("moonNow")), h("b", {}, words_("moon")[moonName(moonPhase(now))]))),
     h("p", { class: "source" }, old ? `${t("updated", { time: timeText(data.at) })}. ` : null, credit, h("a", { href: "https://open-meteo.com/", target: "_blank", rel: "noopener" }, "Open-Meteo"), tail),
   ));
@@ -313,39 +318,56 @@ function paintWeather() {
   view.querySelector(".hours").scrollLeft = kept[1];
 }
 
+// The real weather in the picture, and the dirty air over the city.
+function outdoors() {
+  const { city, outdoors: open, smog } = state.settings;
+  backdrop.outdoors({ weather: state.weather?.place === weather.placeOf(city) ? state.weather : null, open: open !== false, dirty: smog !== false });
+}
+
 // ================= Calendar =================
+const KINDS = ["shamsi", "gregorian", "ghamari"];
 function setCalendars() {
-  const { calendar: kind, script } = state.settings;
-  const names = persian();
-  cal = calendar(kind, names || (kind === "shamsi" && script === "fa"));
-  const other = kind === "shamsi" ? "gregorian" : "shamsi";
-  otherCal = calendar(other, names || (other === "shamsi" && script === "fa"));
+  lunar = ghamariFor(state.settings);
+  const shown = KINDS.filter((kind) => kind !== "ghamari" || lunar);
+  const kind = shown.includes(state.settings.calendar) ? state.settings.calendar : "shamsi";
+  const make = (name) => calendar(name, persian() || (name === "shamsi" && state.settings.script === "fa"));
+  cal = make(kind);
+  others = shown.filter((name) => name !== kind).map(make);
   const { y, m } = cal.parts(selected);
   monthShown = { y, m };
 }
-const iranian = () => state.settings.calendar === "shamsi" || persian() || Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Tehran";
+const sideBySide = (nodes) => nodes.flatMap((node, i) => (i ? [comma(), node] : [node]));
+const iranian = () => state.settings.calendar === "shamsi" || lunar?.days === "iran" || persian() || Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Tehran";
 
+// What a day is known for. In other countries Iran's holidays are ordinary days with a name.
+const occasionsOf = (key) => occasions(key, persian(), lunar?.days).map(({ name, off }) => ({ name, off: off && iranian() }));
 function marksOf(byDay) {
   return (key) => {
     const list = byDay.get(key) ?? [];
     const left = list.filter((task) => !task.done).length;
-    const event = occasion(key, persian());
-    const own = state.countdowns.find((entry) => entry.date === key)?.name;
-    return { busy: list.length > 0, cleared: list.length > 0 && !left, off: event?.off && iranian(), event: [event?.name, own].filter(Boolean).join(persian() ? "، " : ", ") || undefined, count: list.length };
+    const known = occasionsOf(key);
+    const own = [...state.countdowns.filter((entry) => entry.date === key), ...state.goals.filter((goal) => goal.by === key)].map((entry) => entry.name);
+    return { busy: list.length > 0, cleared: list.length > 0 && !left, noted: own.length > 0, off: known.some((one) => one.off), known: known.map((one) => one.name), own, event: [...known.map((one) => one.name), ...own].join(comma()) || undefined, count: list.length };
   };
+}
+// "Dec 2026 – Jan 2027": the months of another calendar that the month on show goes over.
+function monthSpan(other, from, to) {
+  const cut = (m) => (other.kind === "gregorian" && !other.persian ? other.monthName(m).slice(0, 3) : other.monthName(m)); // other names stay whole
+  const [a, b] = [from, to].map((key) => other.parts(key)).map((part) => [cut(part.m), other.digits(part.y)]);
+  if (a[1] !== b[1]) return `${a.join(" ")} – ${b.join(" ")}`;
+  return a[0] === b[0] ? a.join(" ") : `${a[0]} – ${b[0]} ${b[1]}`;
 }
 
 function paintCalendar(turned = 0) {
   for (const button of $("kinds").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.kind === cal.kind));
+  $("kinds").querySelector('[data-kind="ghamari"]').hidden = !lunar;
+  $("month").classList.toggle("three", Boolean(lunar));
   kindThumb.to($("kinds").querySelector('[aria-pressed="true"]'), kindThumb.placed);
   const { y, m } = monthShown;
   $("month-title").textContent = cal.monthTitle(y, m);
   $("month-title").lang = cal.lang;
-  const [from, to] = [cal.key(y, m, 1), cal.key(y, m, cal.monthLength(y, m))].map((key) => otherCal.parts(key));
-  // "Dec 2026 – Jan 2027"; Shamsi months keep their whole names.
-  const cut = (m) => (otherCal.kind === "gregorian" && !otherCal.persian ? otherCal.monthName(m).slice(0, 3) : otherCal.monthName(m));
-  const [a, b] = [from, to].map((part) => [cut(part.m), otherCal.digits(part.y)]);
-  $("month-other").replaceChildren(h("bdi", { lang: otherCal.lang }, from.y === to.y ? `${a[0]} – ${b[0]} ${b[1]}` : `${a.join(" ")} – ${b.join(" ")}`));
+  const [from, to] = [cal.key(y, m, 1), cal.key(y, m, cal.monthLength(y, m))];
+  $("month-other").replaceChildren(...others.map((other) => h("bdi", { lang: other.lang }, monthSpan(other, from, to))));
   for (const [id, by, word] of [["month-back", -1, "backMonth"], ["month-next", 1, "nextMonth"]]) { const next = cal.shift(y, m, by); label($(id), t(word, { name: cal.monthTitle(next.y, next.m) })); }
   for (const part of [$("week"), $("days"), $("month").querySelector(".month-head")]) part.dir = cal.dir;
   $("days").lang = $("week").lang = cal.lang;
@@ -355,14 +377,62 @@ function paintCalendar(turned = 0) {
   const hadFocus = $("days").contains(document.activeElement);
   $("days").replaceChildren(...monthCells(cal, monthShown, {
     mark, selected, today,
-    name: (key) => { const { event, off, count } = mark(key); return [cal.long(key), otherCal.long(key), event, off ? t("holiday") : "", count ? plural("taskCount", count) : ""].filter(Boolean).join(", "); },
+    name: (key) => { const { event, off, count } = mark(key); return [cal.long(key), ...others.map((other) => other.long(key)), event, off ? t("holiday") : "", count ? plural("taskCount", count) : ""].filter(Boolean).join(", "); },
   }));
   if (turned && !calm.on) $("days").animate([{ opacity: 0, transform: `translateX(${turned * (cal.dir === "rtl" ? -1 : 1) * 18}px)` }, { opacity: 1, transform: "none" }], { duration: 420, easing: SPRING });
   const chosen = $("days").querySelector('[aria-pressed="true"]');
   if (hadFocus) chosen?.focus({ preventScroll: true });
-  const { event, off } = mark(selected);
+  const { event, off, known, own } = mark(selected);
   // Today's date is already beside the clock, so only another day is named here.
-  $("day-note").replaceChildren(...[selected === today ? null : h("bdi", { lang: otherCal.lang }, otherCal.named(selected)), event && selected !== today ? h("br") : null, event ? h("strong", { class: off ? "off" : "" }, event) : null].filter(Boolean));
+  // With three calendars there is room for one line.
+  const dates = selected === today || (lunar && event) ? [] : lunar ? sideBySide(others.map((other) => h("bdi", { lang: other.lang }, other.short(selected)))) : [h("bdi", { lang: others[0].lang }, others[0].named(selected))];
+  $("day-note").replaceChildren(...dates, ...(event && dates.length ? [h("br")] : []), ...sideBySide([known.length && h("strong", { class: off ? "off" : "" }, known.join(comma())), own.length && h("strong", {}, own.join(comma()))].filter(Boolean)));
+  daySheet.marked();
+}
+
+// ---- the azan times, seen only once the Ghamari calendar is switched on ----
+// The times of a day. After the last call of today the next one is tomorrow's first, so that takes the place of today's.
+function azanDay(key) {
+  const list = azanTimes(instant(key, "12:00"), lunar.city, lunar.method);
+  if (key !== today) return { list };
+  const next = nextAzan(Date.now(), lunar.city, lunar.method);
+  return { next, list: next ? list.map((one) => (one.id === next.id ? next : one)) : list };
+}
+function azanRow(key) {
+  if (!lunar) return null;
+  const { list, next } = azanDay(key);
+  const [names, calls, now] = [words_("azan"), words_("azanOf"), Date.now()];
+  return h("ul", { class: "azan-row", role: "list", "aria-label": t("azanTimes") }, ...list.map((one) => {
+    const says = one === next ? t("azanIn", { name: calls[one.id], gap: gap(one.at - now) }) : undefined;
+    const { time, half } = clockText(one.at);
+    return h("li", { class: [one === next && "next", key === today && one !== next && one.at < now && "gone"].filter(Boolean).join(" ") || undefined, "data-tip": says }, h("span", {}, names[one.id]), h("b", { class: "number" }, time, half ? h("span", { class: "unseen" }, ` ${half}`) : null), says ? h("span", { class: "unseen" }, says) : null);
+  }));
+}
+// Today's times stand under the clock, and under the calendar in small windows. They form out of the air when they are switched on.
+let azanShown = false;
+let azanTimer;
+function paintAzan() {
+  const box = $("azan");
+  const row = azanRow(today);
+  if (row) {
+    const name = t("azanToday", { city: lunar.city.name === "My location" ? t("myArea") : cityName(lunar.city.name) });
+    box.setAttribute("aria-label", name);
+    box.replaceChildren(h("p", { class: "quiet" }, name), row);
+  }
+  if (azanShown === Boolean(row)) return;
+  azanShown = Boolean(row);
+  clearTimeout(azanTimer);
+  const fresh = box.hidden;
+  if (row) { box.hidden = false; surfaces.scan(); }
+  const surface = surfaces.of(box); // none in small windows, where the times belong to the calendar
+  if (surface) {
+    const scales = [surface.scaleX, surface.scaleY];
+    if (row && document.body.classList.contains("loading")) return;
+    if (row && fresh) { surface.alpha.set(0); for (const scale of scales) scale.set(0.86); }
+    surface.alpha.to(row && !backdrop.showing ? 1 : 0, { response: 0.4, damping: 1 });
+    for (const scale of scales) scale.to(row ? 1 : 0.92, { response: 0.42, damping: 0.8 });
+  }
+  if (!row) azanTimer = setTimeout(() => { box.hidden = true; box.replaceChildren(); surfaces.scan(); }, surface ? 420 : 0);
 }
 
 function select(key) {
@@ -442,7 +512,7 @@ function editText(row, item) {
     if (event.key === "Enter" || event.key === "Escape") { event.preventDefault(); event.stopPropagation(); input.blur(); }
   });
   input.addEventListener("blur", () => {
-    if (cancelled || !input.value.trim() || input.value === item.text) return paintTasks();
+    if (cancelled || !input.value.trim() || input.value === item.text) { if (input.isConnected) input.replaceWith(old); return; }
     rewrite(item.id, input.value);
   });
   old.replaceWith(input);
@@ -512,8 +582,10 @@ function paintTasks() {
   const done = list.filter((task) => task.done).length;
   const now = Date.now();
   const next = selected === today ? open.find((task) => !task.done && task.time && instant(task.date, task.time) >= now) : null;
-  $("day-title").replaceChildren(dayName(selected) ?? h("bdi", { lang: cal.lang }, cal.named(selected)));
-  $("day-count").textContent = list.length ? (done === list.length ? t("allDone") : t("done", { n: done, all: list.length })) : "";
+  $("day-title").replaceChildren(dayName(selected) ?? h("bdi", { lang: cal.lang }, cal.persian ? cal.named(selected) : `${cal.brief(selected)}, ${cal.short(selected)}`)); // the button beside it leaves little room
+  const count = list.length ? (done === list.length ? t("allDone") : t("done", { n: done, all: list.length })) : "";
+  const tight = selected !== today && done < list.length; // the way back to today stands there too
+  $("day-count").replaceChildren(...(tight ? [h("span", { "aria-hidden": "true" }, num(`${done}/${list.length}`)), h("span", { class: "unseen" }, count)] : [count]));
   $("go-today").hidden = selected === today;
 
   // One block for each task; with many, one line.
@@ -1457,9 +1529,9 @@ function paintAheadWidget() {
   const days = Array.from({ length: 28 }, (_, i) => {
     const key = addDays(today, i);
     const own = state.countdowns.find((entry) => entry.date === key);
-    const event = occasion(key, persian());
-    const kind = own ? "event" : event?.off && iranian() ? "holiday" : "";
-    return { kind, tip: kind ? `${own?.name ?? event.name}, ${dayWords(key)}` : undefined };
+    const holiday = occasionsOf(key).find((one) => one.off);
+    const kind = own ? "event" : holiday ? "holiday" : "";
+    return { kind, tip: kind ? `${(own ?? holiday).name}, ${dayWords(key)}` : undefined };
   });
   const words = left === 0 ? t("isToday") : words_("daysTo")[left === 1 ? "one" : "many"];
   widget("countdown", { title: near.name, picture: "countdown", says: `${near.name}, ${left ? num(left) : ""} ${words}`, parts: [big(left ? num(left) : "", words), daysAhead(days, persian(), chartRoom())] });
@@ -1519,6 +1591,18 @@ const tools = {
   covered: (yes) => { backdrop.covered = yes; },
 };
 const planner = new Board($("planner"), tools);
+// A day of the calendar in a small sheet.
+const daySheet = new DaySheet({
+  get today() { return today; }, get cal() { return cal; }, get others() { return others; },
+  act, settling, flow, byTime, taskRow, addTask, dayWords, sideBySide, occasionsOf, azanRow, showView,
+  selectDay: (key) => { select(key); daySheet.show(key); },
+  openGoal: (id) => planner.open($("open-planner").offsetWidth ? $("open-planner") : null, { goal: id }),
+  // The forecast of a day, if there is one.
+  skyOf(key) {
+    const day = state.weather?.place === weather.placeOf(state.settings.city) ? state.weather.days.find((one) => one.key === key) : null;
+    return day ? { ...sky(day.code), high: degrees(day.high), low: degrees(day.low) } : null;
+  },
+}, small);
 
 // ---- the place behind the planner: a lake, a city, or an old valley ----
 const PLACE_WORDS = { lake: "placeLake", city: "placeCity", valley: "placeValley" };
@@ -1541,6 +1625,7 @@ async function movePlace(name) {
   root.dataset.scene = name;
   rememberLook();
   paintPlaces();
+  if (skyPicked === "smog" && name !== "city") pickSky(null); // only a city has that air
   $("sky").classList.add("moving");
   const moving = (movePlace.last = Symbol(name));
   const there = await backdrop.travel(name);
@@ -1564,17 +1649,47 @@ function lookAt(name) {
   const { lat, lng } = state.settings.city;
   backdrop.lookAt(HOURS[name](sunTimes(Date.now(), lat, lng)));
   paintPlay();
+  paintSky();
+}
+// Another sky for the picture, to look at: it goes back to the weather outside with the planner.
+const SKIES = { sunny: "w-clear-day", clouds: "w-cloud", fog: "w-fog", rain: "w-rain", snow: "w-snow", wind: "w-wind", storm: "w-storm", smog: "w-smog" };
+let skyPicked = null;
+// What the forecast says for the hour that is being looked at.
+function skyOutside() {
+  const { city, outdoors: open } = state.settings;
+  if (open === false || state.weather?.place !== weather.placeOf(city)) return { icon: "w-part-day", word: "skyUsual" };
+  const at = HOURS[hour](sunTimes(Date.now(), city.lat, city.lng)) ?? Date.now();
+  const { now, hours } = state.weather;
+  const then = Math.abs(at - Date.now()) < 40 * MINUTE ? now : hours.reduce((near, one) => (Math.abs(one.at - at) < Math.abs(near.at - at) ? one : near), hours[0] ?? now);
+  return { ...sky(then.code, sunHeight(at, city.lat, city.lng) > -0.8), word: "skyNow" };
+}
+function paintSky() {
+  const now = skyOutside();
+  $("choose-sky").replaceChildren(weatherIcon(skyPicked ? SKIES[skyPicked] : now.icon));
+  const says = skyPicked ? words_("skies")[skyPicked] : now.text ? `${t(now.word)}: ${now.text}` : t(now.word);
+  label($("choose-sky"), says);
+  $("choose-sky").setAttribute("aria-label", `${t("chooseSky")}. ${says}`);
+}
+function pickSky(name) { skyPicked = name; backdrop.under(name); paintSky(); stir(); }
+function chooseSky(event) {
+  const now = skyOutside();
+  const item = (name, picture, words) => ({ mark: weatherIcon(picture), label: words, end: skyPicked === name ? icon("check") : undefined, run: () => pickSky(name) });
+  openMenu(event.currentTarget, [
+    item(null, now.icon, t(now.word)), "line",
+    ...Object.keys(SKIES).filter((name) => name !== "smog" || sceneNow() === "city").map((name) => item(name, SKIES[name], words_("skies")[name])),
+  ], t("chooseSky"));
 }
 function stir() {
   if (!backdrop.showing) return;
   document.body.classList.remove("asleep");
   surfaces.of(enjoy)?.alpha.to(1, { response: 0.4 });
   clearTimeout(stirTimer);
-  stirTimer = setTimeout(() => { if (!backdrop.showing || enjoy.matches(":has(:focus-visible), :hover")) return; surfaces.of(enjoy)?.alpha.to(0, { response: 0.7 }); document.body.classList.add("asleep"); }, 3200);
+  stirTimer = setTimeout(() => { if (!backdrop.showing || enjoy.matches(":has(:focus-visible), :hover") || document.querySelector(".menu")) return; surfaces.of(enjoy)?.alpha.to(0, { response: 0.7 }); document.body.classList.add("asleep"); }, 3200);
 }
 function hideAll(hide, from) {
   if (hide === backdrop.showing) return;
   hideToast();
+  daySheet.close(false);
   document.body.classList.toggle("hiding", hide);
   $("app").inert = $("sky").inert = hide;
   enjoy.inert = !hide;
@@ -1593,6 +1708,8 @@ function hideAll(hide, from) {
   const seen = backdrop.visitors?.seen ?? [];
   if (hide) { hour = "now"; seen.length = 0; paintPlaces(); }
   backdrop.show(hide);
+  skyPicked = null;
+  paintSky();
   paintPlay();
   if (hide) { stir(); $("show-all").focus({ preventScroll: true }); } else {
     clearTimeout(stirTimer);
@@ -1610,7 +1727,7 @@ function paintPlay() {
   $("play").querySelector("span").textContent = t(on ? "stop" : "playDay");
   paintHours();
 }
-const togglePlay = () => { hour = "now"; backdrop.play(!backdrop.playing); paintPlay(); paintNow(true); };
+const togglePlay = () => { hour = "now"; backdrop.play(!backdrop.playing); paintPlay(); paintSky(); paintNow(true); };
 
 // ================= Settings =================
 // The number comes from the manifest Chrome has loaded, so after an update it changes once the extension is reloaded.
@@ -1621,8 +1738,8 @@ function versionLog() {
     h("ol", {}, ...VERSIONS.map((entry) => h("li", {}, h("b", {}, num(entry.version)), h("small", {}, cal.dated(entry.date, today)), h("ul", {}, ...entry[persian() ? "fa" : "en"].map((line) => h("li", { dir: "auto" }, line)))))));
 }
 function buildSettings() {
-  const { city, script, clock24, newtab, reminders, motion, fahrenheit, lang, theme, glass } = state.settings;
-  const row = (text, control) => h("label", { class: "setting" }, h("span", {}, text), control);
+  const { city, script, clock24, newtab, reminders, motion, fahrenheit, lang, theme, glass, outdoors: outside, smog, ghamari, azan, azanAlert } = state.settings;
+  const row = (text, control) => h("label", { class: "setting" }, h("span", {}, ...[text].flat()), control);
   const flag = (id, name, value) => h("input", { type: "checkbox", class: "switch", role: "switch", id, checked: value, onchange: (event) => setting({ [name]: event.target.checked }) });
   const known = [...IRAN, ...WORLD].some((entry) => entry.name === city.name);
   const sorted = (list) => [...list].map((entry) => [entry.name, cityName(entry.name)]).sort((a, b) => a[1].localeCompare(b[1], root.lang)).map(([value, text]) => h("option", { value }, text));
@@ -1666,9 +1783,13 @@ function buildSettings() {
     setTimeout(() => URL.revokeObjectURL(url), 10000);
     say(t("backupSaved"));
   };
+  const hinted = (text, hint) => [text, h("small", {}, hint)];
   dialogFrame($("settings"), "settings-title", t("settings"), t("close"),
     h("h3", { id: "places-title" }, t("background")),
     h("div", { class: "places", id: "set-scene", role: "group", "aria-labelledby": "places-title" }, ...placeButtons()),
+    h("div", { class: "group" },
+      row(hinted(t("outdoors"), t("outdoorsHint")), flag("set-outdoors", "outdoors", outside !== false)),
+      row(hinted(t("smog"), t("smogHint")), flag("set-smog", "smog", smog !== false))),
     h("h3", {}, t("look")),
     h("div", { class: "group" },
       row(t("language"), choice("set-lang", [["auto", t("languageAuto")], ["en", "English"], ["fa", "فارسی"]], lang, (value) => setting({ lang: value }))),
@@ -1681,6 +1802,12 @@ function buildSettings() {
       persian() ? null : row(t("shamsiNames"), choice("set-script", [["fa", t("inPersian")], ["latin", t("inLatin")]], script, (value) => setting({ script: value }))),
       row(t("clock"), choice("set-clock", [["24", t("clock24")], ["12", t("clock12")]], clock24 ? "24" : "12", (value) => setting({ clock24: value === "24" }))),
       row(t("temperature"), choice("set-degrees", [["c", t("celsius")], ["f", t("fahrenheit")]], fahrenheit ? "f" : "c", (value) => setting({ fahrenheit: value === "f" })))),
+    h("div", { class: "group" },
+      row(hinted(t("useGhamari"), t("ghamariHint")), h("input", { type: "checkbox", class: "switch", role: "switch", id: "set-ghamari", checked: Boolean(ghamari), onchange: ({ target }) => setting({ ghamari: target.checked, ...(!target.checked && state.settings.calendar === "ghamari" ? { calendar: "shamsi" } : {}) }) })),
+      h("div", { class: "unfold", id: "ghamari-more" }, h("div", {},
+        row(t("lunarDate"), choice("set-lunar", [], "", (value) => setting({ lunarShift: Number(value) }))),
+        row(t("azanMethod"), choice("set-azan", [["auto", ""], ...Object.keys(METHODS).map((name) => [name, words_("methods")[name]])], METHODS[azan] ? azan : "auto", (value) => setting({ azan: value }))),
+        row(t("azanAlert"), flag("set-azan-alert", "azanAlert", Boolean(azanAlert)))))),
     h("h3", {}, t("place")), h("p", { class: "hint" }, t("cityHint")),
     h("div", { class: "group" }, row(t("city"), cities)),
     h("div", { class: "row" }, h("button", { type: "button", class: "button soft", id: "use-location", onclick: locate }, icon("pin"), t("useLocation"))),
@@ -1695,6 +1822,20 @@ function buildSettings() {
     h("p", { class: "credits" }, t("credits")));
   themeThumb?.forget();
   themeThumb = new Thumb(looks);
+  paintGhamariSettings();
+}
+// What belongs to the Ghamari calendar unfolds under its switch. The date is chosen by what today is, since the crescent may be seen a day apart.
+function paintGhamariSettings() {
+  const more = $("ghamari-more");
+  if (!more) return;
+  more.classList.toggle("open", Boolean(lunar));
+  more.inert = !lunar;
+  $("set-azan").options[0].textContent = t("azanAuto", { name: words_("methods")[methodFor(state.settings.city)] });
+  if (!lunar) return;
+  const shift = state.settings.lunarShift ?? 0;
+  const date = calendar("ghamari", persian());
+  $("set-lunar").replaceChildren(...[1, 0, -1].map((by) => h("option", { value: String(by) }, date.short(addDays(today, shift - by)) + (by ? "" : `${comma()}${t("lunarSame")}`))));
+  $("set-lunar").value = String(shift);
 }
 let themeThumb;
 function openSettings(from) {
@@ -1714,6 +1855,7 @@ function paintWords() {
   $("tab-notes").querySelector("span").textContent = t("notes");
   $("kinds").querySelector('[data-kind="shamsi"]').textContent = t("shamsi");
   $("kinds").querySelector('[data-kind="gregorian"]').textContent = t("gregorian");
+  $("kinds").querySelector('[data-kind="ghamari"]').textContent = t("ghamari");
   $("go-today").textContent = t("goToday");
   $("late-move").textContent = t("moveToday");
   $("anytime-title").textContent = t("anytime");
@@ -1739,6 +1881,7 @@ function paintWords() {
   buildAlbums();
   planner.build();
   paintPlay();
+  paintSky();
 }
 
 function paintAll(glide = false) {
@@ -1753,8 +1896,10 @@ function paintAll(glide = false) {
   paintFocus();
   paintCountdowns();
   paintWeather();
+  paintAzan();
   showView(view, glide);
   planner.paint();
+  daySheet.paint();
   paintNow(true);
 }
 
@@ -1763,10 +1908,12 @@ function setStage() {
   const tucked = small.matches;
   const chip = $("weather-now");
   if (tucked) $("now").insertBefore(chip, $("more-tools")); else $("corner").prepend(chip);
+  if (tucked) $("month").append($("azan")); else $("now").after($("azan"));
+  $("azan").classList.toggle("glass", !tucked);
   $("now").classList.toggle("glass", tucked);
   $("rail").classList.toggle("glass", tucked);
   chip.classList.toggle("glass", !tucked);
-  chip.style.cssText = $("now").style.cssText = "";
+  chip.style.cssText = $("now").style.cssText = $("azan").style.cssText = "";
   if (!tucked && (view === "month" || view === "links")) view = "tasks";
   surfaces.scan();
   arrange();
@@ -1782,6 +1929,7 @@ function applySettings() {
   setCalendars();
   if (worded) paintWords();
   backdrop.set({ city: now.city, theme: now.theme, motion: now.motion && !less.matches, amount: now.glass });
+  outdoors();
   $("sky").hidden = !lineShown();
   if (!were.city) return;
   if (root.dataset.scene !== sceneNow()) movePlace(sceneNow());
@@ -1790,6 +1938,7 @@ function applySettings() {
   if ($("settings").open) {
     if (worded) { buildSettings(); themeThumb.to($("set-theme").querySelector('[aria-pressed="true"]'), false); }
     else if (were.theme !== now.theme) { for (const button of $("set-theme").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.themeChoice === now.theme)); themeThumb.to($("set-theme").querySelector('[aria-pressed="true"]')); }
+    paintGhamariSettings();
   }
   checkWeather();
   planSlide();
@@ -1806,12 +1955,12 @@ on(["padTab"], () => paintPad());
 on(["albums", "photosHidden"], paintPhotos);
 on(["albums"], paintAlbums);
 on(["links"], paintLinks);
-on(["goals"], () => { paintGoals(); paintTasks(); });
+on(["goals"], () => { paintGoals(); paintTasks(); paintCalendar(); });
 on(["times"], () => paintTasks());
 on(["habits"], paintHabits);
 on(["countdowns"], () => { paintCountdowns(); paintCalendar(); });
 on(["focus", "times"], paintFocus);
-on(["weather"], () => paintWeather());
+on(["weather"], () => { outdoors(); paintWeather(); paintSky(); });
 
 for (const button of $("kinds").querySelectorAll("button")) button.addEventListener("click", () => { if (button.dataset.kind !== cal.kind) setting({ calendar: button.dataset.kind }); });
 $("month-back").addEventListener("click", () => turnMonth(-1));
@@ -1827,7 +1976,13 @@ $("days").addEventListener("wheel", (event) => {
 }, { passive: false });
 
 const dayUnder = (event) => event.target.closest("[data-key]");
-$("days").addEventListener("click", (event) => { const day = dayUnder(event); if (!day) return; select(day.dataset.key); if (view !== "month") { showView("tasks"); if (state.padTab !== "tasks") set("padTab", "tasks"); } });
+$("days").addEventListener("click", (event) => {
+  const { key } = dayUnder(event)?.dataset ?? {};
+  if (!key) return;
+  select(key);
+  if (view !== "month") { showView("tasks"); if (state.padTab !== "tasks") set("padTab", "tasks"); }
+  daySheet.show(key, event.detail === 0);
+});
 $("days").addEventListener("keydown", (event) => {
   const day = dayUnder(event);
   const side = cal.dir === "rtl" ? -1 : 1;
@@ -1836,6 +1991,7 @@ $("days").addEventListener("keydown", (event) => {
   event.preventDefault();
   select(addDays(day.dataset.key, by));
   $("days").querySelector('[aria-pressed="true"]')?.focus();
+  if (daySheet.open) daySheet.show(selected);
 });
 $("days").addEventListener("dragover", (event) => {
   const day = dayUnder(event);
@@ -1928,6 +2084,7 @@ $("search").addEventListener("submit", (event) => {
 $("play").addEventListener("click", togglePlay);
 $("hide-all").addEventListener("click", () => hideAll(true));
 $("show-all").addEventListener("click", () => hideAll(false));
+$("choose-sky").addEventListener("click", chooseSky);
 $("open-settings").addEventListener("click", (event) => openSettings(event.currentTarget));
 const openPage = () => chrome.tabs.create({ url: "planner.html?page" });
 $("more-tools").addEventListener("click", (event) => {
@@ -1942,12 +2099,13 @@ $("more-tools").addEventListener("click", (event) => {
 });
 addEventListener("pointermove", stir, { passive: true });
 addEventListener("keydown", (event) => {
-  if (backdrop.showing) { if (event.key === "Escape") hideAll(false); else { stir(); if (event.code === "KeyB" && !event.metaKey && !event.ctrlKey && !event.altKey) nextPlace(); } return; }
+  if (backdrop.showing) { if (document.querySelector(".menu")) return; if (event.key === "Escape") hideAll(false); else { stir(); if (event.code === "KeyB" && !event.metaKey && !event.ctrlKey && !event.altKey) nextPlace(); } return; }
   if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || document.querySelector("dialog[open], .menu") || event.target.closest?.("input, textarea, select")) return;
+  if (event.key === "Escape" && daySheet.open) return daySheet.close();
   if (event.key === "Escape" && view !== "tasks") return showView("tasks");
   const digit = SECTIONS[Number(toLatinDigits(event.key)) - 1];
   const run = digit ? () => showView(digit) : { Slash: () => { if (small.matches) showView("links"); $("query").focus(); }, KeyT: writeTask, KeyN: newNote, KeyH: () => hideAll(true), KeyB: nextPlace, KeyP: () => planner.open($("open-planner").offsetWidth ? $("open-planner") : null) }[event.code];
-  if (run) { event.preventDefault(); run(); }
+  if (run) { event.preventDefault(); daySheet.close(false); run(); }
 });
 small.addEventListener("change", () => { setStage(); paintAll(false); });
 less.addEventListener("change", () => { backdrop.set({ motion: state.settings.motion && !less.matches }); });
@@ -1997,6 +2155,7 @@ setInterval(() => {
   if (minute === minuteWas) return;
   minuteWas = minute;
   if (!backdrop.elsewhere) paintNow();
+  if (lunar) paintAzan();
   // A task's time has just come: show which one is next now.
   if (state.tasks.some((task) => task.date === today && task.time && !task.done && Math.floor(instant(today, task.time) / MINUTE) === minute - 1) && !document.activeElement?.closest("#pad-tasks") && !document.querySelector(".menu")) paintTasks();
 }, 1000);

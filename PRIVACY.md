@@ -2,7 +2,7 @@
 
 Sky Planner has no account, no ads and no tracking. Its makers receive no data.
 
-**Kept in your browser:** tasks, notes, goals, habits, countdowns, focus sessions, the time you record, shortcuts, settings, and small copies of the photos you add from your computer. Removing the extension deletes all of it.
+**Kept in your browser:** tasks, notes, goals, habits, countdowns, focus sessions, the time you record, shortcuts, settings, and small copies of the photos you add from your computer. Removing the extension deletes all of it. A backup you save is a file with all of this in it, and it isn’t encrypted.
 
 **Sent to other services, only for these features:**
 

@@ -51,7 +51,7 @@ To see the toolbar icon, click the puzzle piece in Chrome's toolbar and pin **Sk
 
 ## Update
 
-1. In the planner, open Settings and click **Save a backup**. It does not include photos you added from your computer.
+1. In the planner, open Settings and click **Save a backup**. Before version 3.4.1 the file leaves out photos you added from your computer. The update itself keeps them.
 2. Download the new ZIP, unzip it, and copy the new files over the old ones in your `sky-planner` folder. Keep the folder in the same place.
 3. Open `chrome://extensions` and click the reload arrow on Sky Planner.
 4. Open Settings again: the version you are using is at the bottom, with a list of what is new.
@@ -70,6 +70,7 @@ Don't click **Remove** to update it. That deletes your tasks, notes and photos.
 - **Focus:** open Focus, choose a task and press Start. Breaks follow on their own if you want, and you can change every length there.
 - **Add photos:** click **Add photos**, then choose pictures from your computer or paste the link of a shared Google Photos album.
 - **See one day:** press it in the calendar. A small window shows its holidays, countdowns, goals and tasks, and you can add a task there. Press the day again, or `Esc`, to close it.
+- **Move to another computer:** click **Save a backup** in Settings, install Sky Planner on the other computer and click **Load a backup** there. The file holds everything, your photos too, and you need no account. It isn’t encrypted, so keep it to yourself.
 - **Weather in the background:** it follows the forecast for your city, also when you drag the sun to another hour. To turn it off, open Settings and switch off **Show the real weather**. **Show air pollution over the city** has its own switch and only changes the City background.
 - **Ghamari calendar and azan times:** off until you switch them on in Settings, under Dates and time. The months follow Iran's official calendar for cities in Iran and Umm al-Qura for other places. There you can also move the date by a day, choose how the azan times are worked out, and ask for a notification.
 - **Hide the day line:** open Settings, go to Look and turn off **Day line with sunrise and sunset**. It is on by default.
